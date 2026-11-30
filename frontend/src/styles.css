@@ -573,6 +573,66 @@ button { font: inherit; letter-spacing: inherit; color: inherit; }
   white-space: pre;
 }
 
+/* ---- agent: tool steps and folded verdict cards ---- */
+
+.tool-steps {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 6px 0;
+}
+.tool-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 18px;
+  font-size: 13.5px;
+  color: var(--text);
+  min-width: 0;
+}
+.tool-step + .tool-step { border-top: 0.5px solid var(--separator); }
+.tool-step.running .tool-label { color: var(--text-2); }
+.tool-label { min-width: 0; overflow-wrap: anywhere; }
+.tool-label code, .card-fold-name {
+  font: 12.5px var(--mono);
+}
+.tool-label code { background: var(--fill-2); border-radius: 6px; padding: 1px 6px; }
+.tool-summary { margin-left: auto; font-size: 12.5px; font-weight: 500; white-space: nowrap; text-transform: none; }
+.tool-step.error .tool-summary { white-space: normal; text-align: right; font-weight: 400; }
+.spinner.small { width: 12px; height: 12px; border-width: 1.5px; flex-shrink: 0; }
+.tool-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--text-3); }
+.tool-dot.malicious { background: var(--red); }
+.tool-dot.suspicious { background: var(--orange); }
+.tool-dot.clean { background: var(--green); }
+.tone-neutral { color: var(--text-2); }
+
+.card-stack { display: flex; flex-direction: column; gap: 8px; }
+.card-fold {
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.card-fold > .card { box-shadow: none; border-radius: 0; border-top: 0.5px solid var(--separator); }
+.card-fold-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 13px 18px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.card-fold-head:hover { background: var(--fill-2); }
+.card-fold-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.card-fold-tier { font-size: 13px; font-weight: 600; }
+
 @media (max-width: 700px) {
   .welcome h1 { font-size: 34px; }
   .welcome .lede { font-size: 16px; }
@@ -580,6 +640,8 @@ button { font: inherit; letter-spacing: inherit; color: inherit; }
   .card-head { flex-direction: column; align-items: flex-start; }
   .status { display: none; }
   .train { grid-template-columns: 96px 1fr 38px; }
+  .tool-step { flex-wrap: wrap; }
+  .tool-summary { margin-left: 22px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

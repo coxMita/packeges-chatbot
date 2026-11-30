@@ -1,13 +1,32 @@
-# Full stack: UI (nginx) -> API (FastAPI) -> local LLM (Ollama).
+# Full stack:
+#
+#   UI (nginx) -> backend (orchestrator, MCP client) -> ollama   (network: llm)
+#                    |  MCP over Streamable HTTP (network: tools)
+#                    v
+#                 mcp-tools (analysis engine) -> PyPI           (network: egress)
 #
 #   docker compose up -d --build        then open http://localhost:8080
 #
 # Prerequisites on the host: a trained model in ml/models/ (python
 # ml/train_gbdt.py && python ml/calibrate.py). data/ is optional but enables the
-# code-similarity second opinion. Both are mounted read-only.
+# code-similarity second opinion and the known-malware lookup. Both are mounted
+# read-only into mcp-tools only.
 #
-# Only the UI port is published, and only on localhost. The API and the LLM are
-# reachable solely on the internal networks.
+# Networks:
+#   ui      the published UI port (Docker cannot publish from an internal network)
+#   web     internal: nginx <-> backend
+#   tools   internal: backend <-> mcp-tools
+#   llm     internal: backend <-> ollama
+#   egress  outside access; only mcp-tools joins it, to download from PyPI
+# So the backend and the LLM have no route out, and the MCP server is reachable
+# only from the backend. Only the UI port is published, and only on localhost.
+#
+# First start on a machine whose ollama volume has no model yet: the internal
+# llm network cannot pull it. Pull once with the override, then start normally:
+#   docker compose -f docker-compose.yml -f docker-compose.pull.yml up -d ollama
+#
+# CPU limits: ollama 8 and mcp-tools 6 (the analysis budget, as before the
+# split); the backend only waits on I/O.
 
 name: packeges-chatbot
 
@@ -39,6 +58,7 @@ services:
       backend:
         condition: service_healthy
     networks:
+      - ui
       - web
     deploy:
       resources:
@@ -53,25 +73,52 @@ services:
       dockerfile: backend/Dockerfile
     image: packeges-chatbot/backend:${APP_VERSION:-latest}
     environment:
+      MCP_URL: http://mcp-tools:9000/mcp
       OLLAMA_HOST: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
+      AGENT_MODEL: ${AGENT_MODEL:-}
       # Same-origin behind nginx; only the Vite dev server needs CORS.
       ALLOWED_ORIGINS: ""
-    volumes:
-      - ./ml/models:/app/ml/models:ro
-      - ./data:/app/data:ro
     read_only: true
     tmpfs:
-      # Packages are unpacked here and deleted after each request.
-      - /tmp:size=2g,mode=1777
+      - /tmp:size=16m,mode=1777
     depends_on:
+      mcp-tools:
+        condition: service_healthy
       # Not service_healthy: the first model pull takes minutes, and the API
       # serves verdicts without the LLM (explanations say it is unavailable).
       ollama:
         condition: service_started
     networks:
       - web
+      - tools
       - llm
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512m
+
+  mcp-tools:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: mcp_server/Dockerfile
+    image: packeges-chatbot/mcp-tools:${APP_VERSION:-latest}
+    environment:
+      # DNS-rebinding allowlist: only the service name and loopback.
+      MCP_ALLOWED_HOSTS: "mcp-tools,mcp-tools:*,localhost,localhost:*,127.0.0.1,127.0.0.1:*"
+    volumes:
+      - ./ml/models:/app/ml/models:ro
+      - ./data:/app/data:ro
+    read_only: true
+    tmpfs:
+      # Packages are unpacked here and deleted after each analysis.
+      - /tmp:size=2g,mode=1777
+    # No `ports:` -- reachable only from the backend, over the tools network.
+    networks:
+      - tools
+      - egress
     deploy:
       resources:
         limits:
@@ -100,8 +147,14 @@ services:
           memory: 8g
 
 networks:
+  ui:
   web:
+    internal: true
+  tools:
+    internal: true
   llm:
+    internal: true
+  egress:
 
 volumes:
   ollama-models:

@@ -1,0 +1,10 @@
+# One-off: let ollama reach the internet to pull its model into the volume.
+# The llm network is internal, so a fresh volume cannot be filled otherwise.
+#   docker compose -f docker-compose.yml -f docker-compose.pull.yml up -d ollama
+#   (wait until `docker compose ps ollama` says healthy, then)
+#   docker compose up -d        # recreates ollama without the egress network
+services:
+  ollama:
+    networks:
+      - llm
+      - egress

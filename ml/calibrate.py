@@ -35,7 +35,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import cross_val_predict
 
 sys.path.insert(0, str(Path(__file__).parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp_server"))
 
 from config import FEATURES_PARQUET, MODELS  # noqa: E402
 from similarity import SimilarityIndex, neighbour_vote  # noqa: E402

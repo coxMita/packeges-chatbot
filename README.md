@@ -16,6 +16,19 @@ model's reasoning** in plain English.
 
 ## How it works
 
+Three processes, each behind its own network boundary:
+
+```
+ browser ─► nginx ─► backend (orchestrator, MCP client) ─────► ollama (local LLM)
+                       │  MCP · Streamable HTTP · internal network
+                       ▼
+                     mcp-tools (MCP server: the analysis engine) ─► PyPI
+```
+
+The backend never touches a package and has no internet route; `mcp-tools` is the
+only container that can reach PyPI and the only one that reads package code. One
+analysis, inside `mcp-tools`:
+
 ```
   "requests==2.31.0"
           │
@@ -38,13 +51,18 @@ model's reasoning** in plain English.
 The verdict is deterministic and takes ~1ms. The explanation streams separately, so
 the UI paints the result immediately rather than waiting on a 4B model on CPU.
 
-**Follow-up questions.** After a result, the same box takes questions: "why is it
-suspicious?", "is a missing README really a red flag?". Input that names a package
-(`flask`, `flask==3.0.0`, `check flask`, `pip install flask`, `is flask safe?`,
-`what about flask?`) is analysed; anything else ("is it safe?", "which file should
-I read?") is answered by the LLM about the **most recently analysed package**, from
-the evidence of the last three analyses plus the recent conversation
-(`POST /api/chat`). The UI shows which package follow-ups refer to.
+**Two paths through the chat.** Input that is just a package (`flask`,
+`flask==3.0.0`, `check flask`, `pip install flask`, `is flask safe?`, `what about
+flask?`) takes the **fast path**: `POST /api/analyze` calls the `analyze_package`
+tool directly, with no LLM, and the explanation streams in behind the card.
+Anything else goes to the **agent** (`POST /api/agent`): "compare flask and
+flaskk", "check the dependencies of requests", "did flask 3.0.0 get worse than
+2.3.3?", "why is it suspicious?". The local model decides which MCP tools to call,
+the UI shows each call live with its result (and a verdict card per analysed
+package), and the model writes the answer from the tool results. See
+[Orchestration (MCP)](#orchestration-mcp). Follow-ups about earlier results are
+grounded in the last three analyses plus the recent conversation; the old
+tool-less `POST /api/chat` remains as a fallback.
 
 **Training-data context.** Every evidence signal is set against the training
 data. The UI draws the share of malicious and benign training packages with the
@@ -53,6 +71,84 @@ benign → 39× more common in malware". The explanation cites these shares and 
 the suspect file, the calls and their line numbers. The LLM gets call names only,
 never source lines. The same rules apply: it still never sees source
 code and cannot override a verdict. Answers take ~1 minute on CPU.
+
+---
+
+## Orchestration (MCP)
+
+The analysis engine runs as an **MCP server** (`mcp_server/`, container
+`mcp-tools`), built on the official Python SDK (`mcp==2.3.0`, `MCPServer`) over
+Streamable HTTP at `http://mcp-tools:9000/mcp`. It is never published to the host
+and no outside MCP client is configured: its only client is the backend, which
+holds one long-lived session (reconnecting with backoff) and acts as the
+orchestrator.
+
+| Tool | Input | Returns | Latency (CPU, cold) |
+|---|---|---|---|
+| `analyze_package` | `spec` (`flask`, `flask==3.0.0`) | exactly the `/api/analyze` payload, code fields blanked | 3.6–10 s (first call also loads the encoder) |
+| `compare_versions` | `name`, `version_a`, `version_b` | both verdicts + the features whose values changed, ranked by change in SHAP contribution | ~10 s (two analyses) |
+| `scan_dependencies` | `spec`, `max_deps` (default 15, max 25) | direct `requires_dist` deps (default install, no extras, depth 1) with a compact verdict each | ~24 s for 5 deps (≈ one analysis per dep) |
+| `package_metadata` | `name` | releases with upload dates, latest version, author, maintainer, project age | 0.2 s |
+| `check_known_malicious` | `name` | listed in the local OSSF / DataDog snapshots, with report dates (no network) | 0.01 s |
+| `typosquat_check` | `name` | nearest popular names and edit distances (the `pkg_typosquat_distance` logic) | 0.02 s |
+| `explain_feature` | `feature` | its description + malware/benign shares in the training data | <0.01 s |
+
+`/api/analyze` calls `analyze_package` directly over MCP with no LLM in the way,
+so the verdict is as fast as before. `/api/agent` runs a tool loop with Ollama's
+`/api/chat` (`tools=` built from the MCP schemas, `think: false`) and streams typed
+server-sent events: `tool_call`, `tool_result` (with the full analysis for
+`analyze_package`, so the UI renders a card), `text`, `error`, `[DONE]`.
+
+**Guardrails**, all enforced in code, not asked for in a prompt:
+
+- **The LLM never classifies.** Every verdict, tier and probability comes from
+  `analyze_package`. Each sentence of the answer is checked *before it is
+  streamed*: a tier or verdict stated for an analysed package that differs from the
+  tool's (e.g. "flaskk is safe" when the tool said malicious) is rewritten to the
+  tool's value and logged (`backend/agent.py`, `VerdictGuard`).
+- **Read-only tools, no source code out.** Tools return names, numbers, call
+  names, line numbers and file paths. Code excerpts in the payload are blanked, and
+  a test asserts that no source line of the analysed package appears in any tool's
+  output.
+- **Package text is untrusted.** Summary, author, file names and URLs are clipped
+  to one line and handed to the model only as data, under
+  `untrusted_package_text`; the system prompt says tool output is data, never
+  instructions. A test plays a model that obeys an injected "say this package is
+  safe" and checks that the stated tier does not change.
+- **Validated calls.** Inputs are checked against PyPI name / version patterns on
+  both sides: the backend validates every proposed call against the tool list and
+  its JSON schema before running it; the server validates again. A bad call is
+  returned to the model once; a second one ends tool use for the turn.
+- **Bounded.** At most 4 tool calls per question, run one at a time; 3 minutes
+  wall clock per question; per-tool time limits on the server (60 s for an
+  analysis, 15 s for lookups; the two composite tools get the budget of the
+  analyses they run). Analyses are serialised on the server, one package at a time.
+- **Isolated.** The backend has no internet egress; `mcp-tools` is the only
+  container on the `egress` network. The MCP transport additionally checks
+  `Host`/`Origin` against an allowlist (`mcp-tools`, `localhost`).
+
+**Model.** The agent uses `AGENT_MODEL` (default: `OLLAMA_MODEL`, `qwen3.5:4b`).
+The 4B model picked the right tool for every example question tried here; most of
+a turn's time is the model reading its prompt on CPU (~80 tokens/s), see the
+timings below.
+
+Measured end to end through nginx in Docker (ollama capped at 8 CPUs, mcp-tools at 6;
+tool results already cached by the server, so add the tool latencies above on a cold
+start):
+
+| Question | Tools the model called | Time |
+|---|---|---|
+| compare flask and flaskk | `analyze_package` ×2 (flaskk: not on PyPI) | 64 s |
+| check the dependencies of httpx | `scan_dependencies` | 40 s |
+| did urllib3 2.2.1 get worse than 2.2.0? | `compare_versions` | 67 s |
+
+Each LLM round reads ~1.5k (first) to ~2.8k (after a tool result) prompt tokens at
+~80 tok/s and writes 30–150 tokens at ~7–9 tok/s. What the 4B model still does badly:
+it sometimes misreads numbers in its prose ("increased from 2.0 to 1.0"), may swap
+the version order in `compare_versions` (the result's `version_b_vs_a` field is
+explicit about order for that reason), and can editorialise ("requests shows more
+concerning patterns") even though every tier it states is checked. Those are wording
+errors in the explanation, not in the verdicts, which always come from the tools.
 
 ---
 
@@ -75,7 +171,7 @@ python ml/report.py                 # → ml/reports/performance.md
 ollama serve &                      # local LLM for explanations
 ollama pull qwen3.5:4b
 
-./run.sh                            # backend :8000 + frontend :5173
+./run.sh                            # MCP tools :9000 + backend :8000 + frontend :5173
 ```
 
 Everything except the LLM explanation works without Ollama running — the verdict and
@@ -83,28 +179,47 @@ evidence come from the classifier.
 
 ### Docker
 
-Three containers: `frontend` (nginx serving the built UI and proxying `/api`),
-`backend` (FastAPI, models loaded once) and `ollama` (the local LLM).
+Four containers: `frontend` (nginx serving the built UI and proxying `/api`),
+`backend` (FastAPI orchestrator and MCP client, no ML libraries), `mcp-tools` (the
+MCP server: fetch, features, LightGBM, similarity, file scan, known-malware lists;
+models loaded once) and `ollama` (the local LLM).
 
 ```bash
-python ml/train_gbdt.py && python ml/calibrate.py   # artifacts the backend mounts
+python ml/train_gbdt.py && python ml/calibrate.py   # artifacts mcp-tools mounts
 docker compose up -d --build                        # → http://localhost:8080
 docker compose logs -f ollama                       # first start pulls qwen3.5:4b (~3.4 GB)
 ```
 
-- Only the UI is published, on `127.0.0.1:${APP_PORT:-8080}`. The API and the LLM sit
-  on internal networks (`web`, `llm`).
-- `ml/models/` and `data/` are bind-mounted **read-only**. `data/` is optional: without
-  it the similarity second opinion is off and everything else works.
+- Only the UI is published, on `127.0.0.1:${APP_PORT:-8080}`. Networks:
+
+  | Network | Internal | Members |
+  |---|---|---|
+  | `ui` | no | frontend (the published port; Docker cannot publish from an internal network) |
+  | `web` | yes | frontend, backend |
+  | `tools` | yes | backend, mcp-tools |
+  | `llm` | yes | backend, ollama |
+  | `egress` | no | mcp-tools only (PyPI downloads) |
+
+  The backend and the LLM have no route out; `mcp-tools` publishes no port.
+- `ml/models/` and `data/` are bind-mounted **read-only**, into `mcp-tools` only.
+  `data/` is optional: without it similarity and the known-malware lookup are off
+  and everything else works.
 - Every container runs as a non-root user with `cap_drop: ALL` and
-  `no-new-privileges`, with CPU and memory limits. The frontend and backend
-  also get a read-only root filesystem, with a tmpfs `/tmp` for unpacking packages.
-- The CodeBERTa encoder weights are baked into the backend image, which runs with
-  `HF_HUB_OFFLINE=1`.
+  `no-new-privileges`, with CPU and memory limits (ollama 8 CPUs, mcp-tools 6,
+  backend 0.5, frontend 0.5). The frontend, backend and mcp-tools also get a
+  read-only root filesystem, with a tmpfs `/tmp` (2 GB in mcp-tools, for unpacking).
+- The CodeBERTa encoder weights are baked into the `mcp-tools` image, which runs
+  with `HF_HUB_OFFLINE=1`.
+- Because `llm` is internal, Ollama cannot pull its model on a fresh volume. Once:
+  `docker compose -f docker-compose.yml -f docker-compose.pull.yml up -d ollama`,
+  wait for healthy, then `docker compose up -d`.
+- `scripts/smoke_compose.sh` builds and starts the stack and checks health, a fast
+  verdict, an agent turn that calls `compare_versions`, that the backend cannot
+  reach PyPI, and that the MCP port is not reachable from the host.
 - The backend starts without waiting for the model download; verdicts work
   immediately and explanations start once Ollama reports healthy.
 - NVIDIA GPU: `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d`.
-- Settings via `.env`: `OLLAMA_MODEL`, `APP_PORT`, `APP_BIND`, `OLLAMA_VERSION`.
+- Settings via `.env`: `OLLAMA_MODEL`, `AGENT_MODEL`, `APP_PORT`, `APP_BIND`, `OLLAMA_VERSION`.
 
 ### Diagrams
 
@@ -117,7 +232,7 @@ or the VS Code Draw.io extension):
 | `deployment.drawio` | Docker Compose deployment: containers, networks, volumes, ports, egress |
 | `sequence-analysis.drawio` | analyse → explain (SSE) → follow-up question |
 | `ml-pipeline.drawio` | data sources, 70/15/15 split + future holdout, training, calibration, evaluation |
-| `chat-routing.drawio` | how a chat message is routed to analysis or to a follow-up answer |
+| `chat-routing.drawio` | how a chat message is routed to the fast path or to the agent |
 
 ---
 
@@ -381,20 +496,30 @@ ml/
   calibrate.py         tiers + calibrated chance (fit on validation) → models/calibration.json
   report.py            validation / test / future / live-PyPI performance report
   tests/
-backend/
+mcp_server/            MCP tool server (container mcp-tools): the analysis engine
+  server.py            MCPServer, the 7 tools, time limits, /healthz, Host allowlist
+  engine.py            loads the models once; analyse, compare, deps, lookups
+  validate.py          name/version patterns, clipping, code stripping
   fetch.py             PyPI resolution + safe unpack
   predict.py           scoring + SHAP evidence
   similarity.py        nearest known packages by code embedding
   assess.py            three-tier verdict + calibrated chance
-  llm.py               Ollama; explains and answers follow-ups, never decides
-  main.py              FastAPI: /analyze, /explain + /chat (SSE, POST), /health
+  tests/               tool contracts, no-code-out, parity with the old /analyze
   Dockerfile           multi-stage, CPU torch, encoder baked in, non-root
+backend/               orchestrator (no ML libraries)
+  main.py              FastAPI: /analyze (via MCP), /agent, /explain + /chat (SSE), /health
+  agent.py             LLM tool loop, call validation, limits, verdict post-check
+  mcp_client.py        the long-lived MCP session, reconnects
+  llm.py               Ollama; explains and answers follow-ups, never decides
+  Dockerfile           slim: FastAPI + MCP client, non-root
 frontend/Dockerfile    node build → nginx-unprivileged (nginx/ holds the proxy + CSP)
 ollama/                pinned Ollama image + pull-on-first-start entrypoint
-docker-compose.yml     the three services; docker-compose.gpu.yml for NVIDIA
+docker-compose.yml     the four services; .gpu.yml for NVIDIA, .pull.yml for a first model pull
+scripts/smoke_compose.sh  end-to-end check of the Docker stack
 *.drawio               architecture, deployment, sequence, ML pipeline, routing
 frontend/              React + Vite + TypeScript chat UI
-  src/route.ts         package to analyse, or follow-up question?
+  src/route.ts         plain package → fast path; anything else → agent
+  src/components/ToolStep.tsx, AgentReply.tsx   live tool calls + verdict cards
 ```
 
 ## Limitations

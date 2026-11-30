@@ -24,8 +24,13 @@ matplotlib==3.9.3
 # --- backend ---
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
-pydantic==2.10.4
+pydantic==2.14.4
 httpx==0.28.1
 
 # --- dev ---
 pytest==8.3.4
+
+# --- MCP tool server + orchestrator (see mcp_server/, backend/agent.py) ---
+mcp==2.3.0
+jsonschema==4.26.0
+packaging==26.3

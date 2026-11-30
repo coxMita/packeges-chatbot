@@ -45,7 +45,15 @@ function FileView({ file, defaultOpen }: { file: ScannedFile; defaultOpen: boole
           {file.hits.map((h) => (
             <div key={`${h.category}-${h.line}`} className="scan-line" title={h.label}>
               <span className="ln">{h.line}</span>
-              <span className="code">{h.code}</span>
+              {/* The server returns where and what, never the source line itself. */}
+              {h.code ? (
+                <span className="code">{h.code}</span>
+              ) : (
+                <>
+                  <span className="code">{h.call}</span>
+                  <span className="what">{h.label}</span>
+                </>
+              )}
             </div>
           ))}
         </pre>

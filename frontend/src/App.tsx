@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { analyze, askQuestion, getHealth, streamExplanation } from './api'
+import { analyze, askAgent, askQuestion, getHealth, HttpError, streamExplanation } from './api'
+import { AgentReply } from './components/AgentReply'
 import { Explanation } from './components/Explanation'
 import { ArrowUp, Box, Brain, Compose, Message as MessageIcon, Shield, Sparkle } from './components/Icons'
 import { VerdictCard } from './components/VerdictCard'
 import { route } from './route'
-import type { AnalysisResult, ChatTurn, Health, Message } from './types'
+import type { AgentEvent, AnalysisResult, ChatTurn, Health, Message, ToolStepState } from './types'
 
 const EXAMPLES = ['requests', 'flask', 'python-dateutil', 'urllib3==2.2.0']
 
@@ -32,8 +33,7 @@ export function App() {
   }, [])
 
   const busy = pending !== null
-  const lastResult = [...messages].reverse().find((m) => m.kind === 'result')
-  const current = lastResult?.kind === 'result' ? lastResult.result : null
+  const current = analysesIn(messages).at(-1) ?? null
 
   async function submit(raw: string) {
     const text = raw.trim()
@@ -78,7 +78,7 @@ export function App() {
       m.map((msg) => {
         if (msg.id !== id) return msg
         if (msg.kind === 'result') return { ...msg, explanation: msg.explanation + chunk }
-        if (msg.kind === 'answer') return { ...msg, text: msg.text + chunk }
+        if (msg.kind === 'answer' || msg.kind === 'agent') return { ...msg, text: msg.text + chunk }
         return msg
       }),
     )
@@ -87,7 +87,9 @@ export function App() {
   function finish(id: string) {
     setMessages((m) =>
       m.map((msg) =>
-        msg.id === id && (msg.kind === 'result' || msg.kind === 'answer') ? { ...msg, streaming: false } : msg,
+        msg.id === id && (msg.kind === 'result' || msg.kind === 'answer' || msg.kind === 'agent')
+          ? { ...msg, streaming: false }
+          : msg,
       ),
     )
   }
@@ -106,31 +108,76 @@ export function App() {
     }
   }
 
-  async function runQuestion(question: string) {
-    setPending('question')
-    const analyses: AnalysisResult[] = []
+  /** The conversation so far, as the server sees it: analyses plus turns. */
+  function context(): { analyses: AnalysisResult[]; history: ChatTurn[] } {
     const history: ChatTurn[] = []
     // `messages` still holds the conversation as it was before this question.
     for (const msg of messages) {
       if (msg.kind === 'user') history.push({ role: 'user', content: msg.text })
-      else if (msg.kind === 'result') {
-        analyses.push(msg.result)
-        if (msg.explanation) history.push({ role: 'assistant', content: msg.explanation })
-      } else if (msg.kind === 'answer' && msg.text) {
+      else if (msg.kind === 'result' && msg.explanation) history.push({ role: 'assistant', content: msg.explanation })
+      else if ((msg.kind === 'answer' || msg.kind === 'agent') && msg.text) {
         history.push({ role: 'assistant', content: msg.text })
       }
     }
+    return { analyses: analysesIn(messages), history }
+  }
+
+  /** Apply one /api/agent event to the agent message `id`. */
+  function onAgentEvent(id: string, e: AgentEvent) {
+    if (e.type === 'text') return appendTo(id, e.text)
+    setMessages((m) =>
+      m.map((msg) => {
+        if (msg.id !== id || msg.kind !== 'agent') return msg
+        if (e.type === 'error') return { ...msg, errors: [...msg.errors, e.error] }
+        if (e.type === 'tool_call') {
+          const step: ToolStepState = { id: crypto.randomUUID(), name: e.name, args: e.args, status: 'running' }
+          return { ...msg, steps: [...msg.steps, step] }
+        }
+        // tool_result: completes the newest running step of that tool.
+        const steps = [...msg.steps]
+        const i = steps.map((s) => s.status === 'running' && s.name === e.name).lastIndexOf(true)
+        if (i < 0) return msg
+        steps[i] = e.ok
+          ? { ...steps[i], status: 'ok', summary: e.summary, analysis: e.analysis, data: e.data }
+          : { ...steps[i], status: 'error', error: e.error }
+        return { ...msg, steps }
+      }),
+    )
+  }
+
+  async function runQuestion(question: string) {
+    setPending('question')
+    const { analyses, history } = context()
 
     const id = crypto.randomUUID()
-    const about = analyses.at(-1)
-    setMessages((m) => [
-      ...m,
-      { kind: 'answer', id, text: '', streaming: true, about: about ? `${about.package} ${about.version}` : undefined },
-    ])
+    setMessages((m) => [...m, { kind: 'agent', id, text: '', streaming: true, steps: [], errors: [] }])
     try {
-      await askQuestion(question, analyses, history, (chunk) => appendTo(id, chunk))
+      await askAgent(question, analyses, history, (e) => onAgentEvent(id, e))
+    } catch (err) {
+      // An older backend without /api/agent: answer from the analyses on screen.
+      if (!(err instanceof HttpError) || (err.status !== 404 && err.status !== 405)) throw err
+      setMessages((m) => m.filter((msg) => msg.id !== id))
+      const about = analyses.at(-1)
+      const fid = crypto.randomUUID()
+      setMessages((m) => [
+        ...m,
+        { kind: 'answer', id: fid, text: '', streaming: true, about: about ? `${about.package} ${about.version}` : undefined },
+      ])
+      try {
+        await askQuestion(question, analyses, history, (chunk) => appendTo(fid, chunk))
+      } finally {
+        finish(fid)
+      }
     } finally {
       finish(id)
+      // A step whose result never arrived (stream cut) should not spin forever.
+      setMessages((m) =>
+        m.map((msg) =>
+          msg.id === id && msg.kind === 'agent'
+            ? { ...msg, steps: msg.steps.map((s) => (s.status === 'running' ? { ...s, status: 'error', error: 'no result' } : s)) }
+            : msg,
+        ),
+      )
     }
   }
 
@@ -228,8 +275,8 @@ export function App() {
             </div>
             <div className="tile">
               <div className="tile-icon"><MessageIcon /></div>
-              <b>Ask follow-ups</b>
-              <p>After a result, ask anything about it. Name another package to check that one.</p>
+              <b>Ask anything</b>
+              <p>Compare two packages, check a package's dependencies, or ask whether a release got worse.</p>
             </div>
           </div>
         </main>
@@ -249,6 +296,13 @@ export function App() {
             }
             if (msg.kind === 'error') {
               return <div className="msg-error" key={msg.id}>{msg.text}</div>
+            }
+            if (msg.kind === 'agent') {
+              return (
+                <div className="msg-assistant" key={msg.id}>
+                  <AgentReply text={msg.text} streaming={msg.streaming} steps={msg.steps} errors={msg.errors} />
+                </div>
+              )
             }
             if (msg.kind === 'answer') {
               return (
@@ -274,6 +328,13 @@ export function App() {
             )
           })}
 
+          {pending === 'question' && planning(messages.at(-1)) && (
+            <div className="thinking">
+              <span className="spinner" />
+              Working out which checks to run…
+            </div>
+          )}
+
           {pending === 'analyze' && !messages.some((m) => m.kind === 'result' && m.streaming) && (
             <div className="thinking">
               <span className="spinner" />
@@ -288,7 +349,7 @@ export function App() {
       <div className="dock">
         {current && (
           <div className="context-chip">
-            Follow-up questions are about <code>{current.package} {current.version}</code>
+            Questions default to <code>{current.package} {current.version}</code>
           </div>
         )}
         {composer}
@@ -298,4 +359,22 @@ export function App() {
       </div>
     </div>
   )
+}
+
+/** An agent turn that has neither called a tool nor written anything yet. */
+function planning(msg: Message | undefined): boolean {
+  return msg?.kind === 'agent' && msg.steps.length === 0 && !msg.text
+}
+
+/** Every analysis shown in the conversation, oldest first: fast-path cards and
+ * the ones the agent produced. */
+function analysesIn(messages: Message[]): AnalysisResult[] {
+  const out: AnalysisResult[] = []
+  for (const msg of messages) {
+    if (msg.kind === 'result') out.push(msg.result)
+    else if (msg.kind === 'agent') {
+      for (const s of msg.steps) if (s.analysis) out.push(s.analysis)
+    }
+  }
+  return out
 }

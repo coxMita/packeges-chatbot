@@ -104,6 +104,10 @@ class Verdict:
     embed_probability: float | None = None
     # Concrete malicious capabilities found in the code (ml/behaviour.py).
     capabilities: list[dict[str, Any]] = field(default_factory=list)
+    # Every feature's (value, SHAP contribution), not just the top evidence.
+    # Internal: used to diff two versions (mcp_server compare_versions), never
+    # serialised into the payload.
+    attributions: dict[str, tuple[float, float]] = field(default_factory=dict, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -167,18 +171,22 @@ class Scorer:
             confidence = (threshold - prob) / max(threshold, 1e-9)
         confidence = float(np.clip(confidence, 0.0, 1.0))
 
+        evidence, attributions = self._evidence(x, feats)
         return Verdict(
             verdict="malicious" if is_malicious else "benign",
             confidence=confidence,
             malicious_probability=prob,
             threshold=threshold,
-            evidence=self._evidence(x, feats),
+            evidence=evidence,
+            attributions=attributions,
             capabilities=[{"feature": c, "count": round(float(feats[c]), 2), "description": describe(c)}
                           for c in capabilities(feats)],
         )
 
-    def _evidence(self, x: np.ndarray, feats: dict[str, float]) -> list[Evidence]:
-        """Top SHAP contributions, largest absolute effect first."""
+    def _evidence(self, x: np.ndarray, feats: dict[str, float]
+                  ) -> tuple[list[Evidence], dict[str, tuple[float, float]]]:
+        """Top SHAP contributions, largest absolute effect first, plus every
+        feature's (value, contribution)."""
         vals = self.explainer.shap_values(x)
         # LightGBM binary returns either a (1, n) array or a 2-element list.
         if isinstance(vals, list):
@@ -200,4 +208,6 @@ class Scorer:
             for name, sv in ranked
             if abs(sv) >= MIN_ABS_SHAP
         ]
-        return out[:TOP_EVIDENCE]
+        attributions = {name: (float(feats[name]), float(sv))
+                        for name, sv in zip(self.feature_names, vals)}
+        return out[:TOP_EVIDENCE], attributions

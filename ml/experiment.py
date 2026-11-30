@@ -90,7 +90,7 @@ def load_probes(cols: list[str]) -> pd.DataFrame | None:
 
 def refresh_probes() -> None:
     import asyncio
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp_server"))
     from acquire_benign import fetch_top_packages, normalise
     from features import extract_features
     from fetch import fetch_package
