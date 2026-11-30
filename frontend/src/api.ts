@@ -1,4 +1,4 @@
-import type { AnalysisResult, ChatTurn, Health } from './types'
+import type { AgentEvent, AnalysisResult, ChatTurn, Health } from './types'
 
 export async function getHealth(): Promise<Health> {
   const r = await fetch('/api/health')
@@ -52,12 +52,46 @@ export function askQuestion(
 }
 
 /**
+ * Ask the agent: the local model answers, calling analysis tools as it goes.
+ * Each typed event (tool_call, tool_result, text, error) is handed to `onEvent`
+ * as it arrives; the promise resolves on [DONE].
+ */
+export function askAgent(
+  question: string,
+  analyses: AnalysisResult[],
+  history: ChatTurn[],
+  onEvent: (event: AgentEvent) => void,
+): Promise<void> {
+  return readEvents(
+    '/api/agent',
+    { question, analyses: analyses.map(withoutCode), history },
+    (payload) => onEvent(payload as AgentEvent),
+  )
+}
+
+/** POST a JSON body and stream the `{text}` / `{error}` frames of /explain and /chat. */
+function postStream(url: string, body: unknown, onChunk: (text: string) => void) {
+  return readEvents(url, body, (payload) => {
+    const p = payload as { text?: string; error?: string }
+    if (p.error) throw new Error(p.error)
+    if (p.text) onChunk(p.text)
+  })
+}
+
+/** Thrown when the server refused the request before any event was streamed. */
+export class HttpError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
+/**
  * POST a JSON body and read the server-sent events off the response.
  *
  * EventSource only does GET, and the payloads are too large for a URL, so the
  * SSE frames are parsed by hand.
  */
-async function postStream(url: string, body: unknown, onChunk: (text: string) => void) {
+async function readEvents(url: string, body: unknown, onPayload: (payload: unknown) => void) {
   const r = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -66,7 +100,7 @@ async function postStream(url: string, body: unknown, onChunk: (text: string) =>
   if (!r.ok || !r.body) {
     const err = await r.json().catch(() => ({ detail: r.statusText }))
     const detail = typeof err.detail === 'string' ? err.detail : `request failed (${r.status})`
-    throw new Error(detail)
+    throw new HttpError(detail, r.status)
   }
 
   const reader = r.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -80,14 +114,13 @@ async function postStream(url: string, body: unknown, onChunk: (text: string) =>
     for (const frame of frames) {
       const data = frame.replace(/^data: /, '')
       if (data === '[DONE]') return
-      let payload: { text?: string; error?: string }
+      let payload: unknown
       try {
         payload = JSON.parse(data)
       } catch {
         continue // keep-alive or partial frame
       }
-      if (payload.error) throw new Error(payload.error)
-      if (payload.text) onChunk(payload.text)
+      onPayload(payload)
     }
   }
 }

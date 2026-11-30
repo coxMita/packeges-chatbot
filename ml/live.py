@@ -31,7 +31,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp_server"))
 
 from config import CACHE, DATA, RANDOM_SEED, RAW  # noqa: E402
 from split import FUTURE_CUTOFF  # noqa: E402

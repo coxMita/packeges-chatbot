@@ -43,6 +43,29 @@ export function SimilarityPanel({ similarity }: { similarity: Similarity }) {
 }
 
 function MatchView({ match }: { match: CodeMatch }) {
+  if (!match.query_code && !match.known_code) {
+    // Source is never sent to the browser: name the two files that matched.
+    return (
+      <>
+        <div className="subhead">
+          Closest known {match.known_label === 'malicious' ? 'malware' : 'benign'} file ·{' '}
+          {match.similarity.toFixed(3)}
+        </div>
+        <div className="list">
+          <div className="list-row">
+            <span className="name">{match.query_file}</span>
+            <span className="tag">this package</span>
+          </div>
+          <div className="list-row">
+            <span className="name">{shortPath(match.known_file)}</span>
+            <span className={`tag${match.known_label === 'malicious' ? ' danger' : ''}`}>
+              {match.known_package} {match.known_version}
+            </span>
+          </div>
+        </div>
+      </>
+    )
+  }
   return (
     <>
       <div className="subhead">

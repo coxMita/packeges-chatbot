@@ -1,17 +1,17 @@
-"""FastAPI server for the package analyser.
+"""FastAPI orchestrator for the package analyser.
 
-    POST /api/analyze   fetch a package, extract features, return the verdict
-                        plus the ranked evidence behind it, the closest
-                        known packages by code similarity, and a per-file
-                        scan of where the suspicious code sits
+The analysis engine (fetch, features, LightGBM, similarity, file scan, known-
+malware lists) lives in the `mcp-tools` MCP server. This process holds one
+long-lived MCP session to it and never touches a package itself.
+
+    POST /api/analyze   the verdict for one package: calls the analyze_package
+                        tool directly, no LLM (the fast path for plain names)
+    POST /api/agent     an open-ended question; the local LLM picks MCP tools,
+                        the answer streams as typed SSE events (backend/agent.py)
     POST /api/explain   stream a plain-English explanation of a verdict (SSE)
     POST /api/chat      stream an answer to a follow-up question, grounded in
-                        the analyses already shown in the conversation (SSE)
-    GET  /api/health    readiness of the model and the local LLM
-
-The two are split on purpose: /analyze is fast and deterministic, so the UI can
-paint the verdict card immediately, while /explain streams token by token from a
-4B model on CPU and takes a few seconds.
+                        the analyses already shown (SSE; no tools)
+    GET  /api/health    readiness of the tool server, the model and the LLM
 """
 
 from __future__ import annotations
@@ -22,46 +22,34 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, HTTPException
-from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ml"))
 
+import agent  # noqa: E402
 import llm  # noqa: E402
-from assess import Assessor  # noqa: E402
-from fetch import PackageNotFound, fetch_package  # noqa: E402
-from file_scan import scan_package  # noqa: E402
-from predict import Scorer  # noqa: E402
-from similarity import SimilarityIndex  # noqa: E402
+from mcp_client import ToolClient  # noqa: E402
 
-scorer = Scorer()
-similarity = SimilarityIndex()
-assessor = Assessor()
-_popular_names: set[str] = set()
+tools = ToolClient()
 
-
-def _load_popular() -> None:
-    """Load the typosquat reference list once, if it has been cached."""
-    global _popular_names
-    try:
-        from acquire_benign import fetch_top_packages, normalise
-        _popular_names = {normalise(p) for p in fetch_top_packages()[:2000]}
-    except Exception as exc:  # offline, or the cache has not been built yet
-        print(f"[startup] typosquat reference list unavailable ({exc}); "
-              "the pkg_typosquat_distance feature will default to 'far'")
+# Tool error kind -> HTTP status for /api/analyze. Unreadable specs were a 404
+# before the split too (fetch.PackageNotFound), and the UI keys off the message.
+STATUS = {"invalid": 404, "not_found": 404, "upstream": 502, "unavailable": 503,
+          "timeout": 504, "transport": 503}
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    _load_popular()
+    tools.start()
     yield
+    await tools.stop()
 
 
-app = FastAPI(title="Malicious PyPI Package Detector", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="Malicious PyPI Package Detector", version="0.3.0", lifespan=lifespan)
 
 # Only needed when the UI is served from another origin (the Vite dev server).
 # In Docker, nginx serves the UI and proxies /api, so every call is same-origin.
@@ -100,68 +88,63 @@ class AnalyzeRequest(BaseModel):
                          description="e.g. 'requests' or 'requests==2.31.0'")
 
 
+ANALYSIS_KEYS = ("package", "verdict", "confidence", "malicious_probability",
+                 "threshold", "evidence")
+
+
 @app.get("/api/health")
 async def health() -> dict:
+    engine: dict = {}
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            r = await client.get(tools.health_url)
+            engine = r.json()
+    except (httpx.HTTPError, ValueError):
+        pass
     return {
-        "model_loaded": scorer.ready,
+        "model_loaded": bool(engine.get("model_loaded")),
         "llm_available": await llm.is_available(),
         "llm_model": llm.OLLAMA_MODEL,
-        "n_features": len(scorer.feature_names),
-        "similarity_ready": similarity.ready,
-        "calibration_ready": assessor.ready,
+        "agent_model": agent.AGENT_MODEL,
+        "n_features": engine.get("n_features", 0),
+        "similarity_ready": bool(engine.get("similarity_ready")),
+        "calibration_ready": bool(engine.get("calibration_ready")),
+        "tools_connected": tools.connected,
+        "tools": [t.name for t in tools.tools],
     }
 
 
 @app.post("/api/analyze")
 async def analyze(req: AnalyzeRequest) -> dict:
-    if not scorer.ready:
-        raise HTTPException(
-            503, "No trained model is loaded. Run `python ml/train_gbdt.py` first."
-        )
+    schemas = {t.name: t.input_schema for t in tools.tools}
+    if "analyze_package" in schemas and agent.check_call(
+            "analyze_package", {"spec": req.package}, schemas):
+        # Same message as before the split (fetch.parse_spec); the UI reads it.
+        raise HTTPException(404, f"could not read a package name from {req.package!r}")
+    res = await tools.call("analyze_package", {"spec": req.package},
+                           timeout=agent.TOOL_TIMEOUTS["analyze_package"])
+    if not res.ok:
+        raise HTTPException(STATUS.get(res.kind, 502), res.error)
+    return res.data
 
-    try:
-        pkg = await fetch_package(req.package)
-    except PackageNotFound as exc:
-        raise HTTPException(404, str(exc))
-    except Exception as exc:
-        raise HTTPException(502, f"Could not fetch from PyPI: {exc}")
 
-    try:
-        verdict = scorer.score(pkg.root, pkg.name, _popular_names)
-        files = await run_in_threadpool(scan_package, pkg.root)
+@app.post("/api/agent")
+async def agent_turn(req: ChatRequest) -> StreamingResponse:
+    """Answer an open-ended question with MCP tools chosen by the local LLM."""
+    _check_analyses(req.analyses)
+    history = [t.model_dump() for t in req.history]
 
-        # Encoding is CPU-bound for a second or two; keep the event loop free.
-        similar = None
-        if similarity.ready:
-            try:
-                found = await run_in_threadpool(similarity.search, pkg.root)
-                similar = found.to_dict() if found else None
-            except Exception as exc:  # a second opinion must never sink the first
-                print(f"[similarity] search failed for {pkg.name}: {exc}")
+    async def events():
+        try:
+            async for event in agent.run_agent(req.question, req.analyses, history, tools):
+                yield f"data: {json.dumps(event)}\n\n"
+        except Exception as exc:  # never leave the client hanging on an open stream
+            print(f"[agent] turn failed: {type(exc).__name__}: {exc}")
+            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)[:300]})}\n\n"
+        yield "data: [DONE]\n\n"
 
-        return {
-            "package": pkg.name,
-            "version": pkg.version,
-            "metadata": {
-                "summary": pkg.summary,
-                "author": pkg.author,
-                "home_page": pkg.home_page,
-                "n_releases": pkg.n_releases,
-                "sdist_bytes": pkg.sdist_bytes,
-                "upload_time": pkg.upload_time,
-            },
-            **verdict.to_dict(),
-            "similarity": similar,
-            "file_scan": files,
-            "assessment": assessor.assess(
-                verdict.malicious_probability,
-                similar["malicious_percent"] / 100 if similar else None,
-                has_capability=bool(verdict.capabilities),
-            ),
-        }
-    finally:
-        # The package source is untrusted and has served its purpose.
-        pkg.cleanup()
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.post("/api/explain")
@@ -189,14 +172,16 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     Like /explain, the client sends back what it was shown, so the answer is
     grounded in exactly those verdicts; the server keeps no conversation state.
     """
-    for a in req.analyses:
-        for key in ("package", "verdict", "confidence", "malicious_probability",
-                    "threshold", "evidence"):
-            if key not in a:
-                raise HTTPException(400, f"an analysis is missing '{key}'")
-
+    _check_analyses(req.analyses)
     history = [t.model_dump() for t in req.history]
     return _sse(llm.stream_chat(req.question, req.analyses, history))
+
+
+def _check_analyses(analyses: list[dict]) -> None:
+    for a in analyses:
+        for key in ANALYSIS_KEYS:
+            if key not in a:
+                raise HTTPException(400, f"an analysis is missing '{key}'")
 
 
 def _sse(chunks) -> StreamingResponse:

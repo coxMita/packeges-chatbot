@@ -130,6 +130,8 @@ export interface Health {
   model_loaded: boolean
   llm_available: boolean
   llm_model: string
+  agent_model?: string
+  tools_connected?: boolean
   n_features: number
   similarity_ready: boolean
   calibration_ready: boolean
@@ -140,6 +142,28 @@ export type Message =
   | { kind: 'error'; id: string; text: string }
   | { kind: 'result'; id: string; result: AnalysisResult; explanation: string; streaming: boolean }
   | { kind: 'answer'; id: string; text: string; streaming: boolean; about?: string }
+  | { kind: 'agent'; id: string; text: string; streaming: boolean; steps: ToolStepState[]; errors: string[] }
+
+/** One MCP tool call the agent made, as the UI tracks it. */
+export interface ToolStepState {
+  id: string
+  name: string
+  args: Record<string, unknown>
+  status: 'running' | 'ok' | 'error'
+  summary?: string
+  error?: string
+  /** Present for analyze_package: the same payload /api/analyze returns. */
+  analysis?: AnalysisResult
+  data?: unknown
+}
+
+/** Typed server-sent events from /api/agent. */
+export type AgentEvent =
+  | { type: 'tool_call'; name: string; args: Record<string, unknown> }
+  | { type: 'tool_result'; name: string; ok: true; summary?: string; analysis?: AnalysisResult; data?: unknown }
+  | { type: 'tool_result'; name: string; ok: false; error: string }
+  | { type: 'text'; text: string }
+  | { type: 'error'; error: string }
 
 /** One prior turn of the conversation, as the follow-up chat sees it. */
 export interface ChatTurn {

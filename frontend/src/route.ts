@@ -9,8 +9,11 @@
  * look like a version so that "why not" is not read as package `why`, version
  * `not`.
  *
- * Everything else is a question, answered from the analyses already on screen
- * (the most recent one unless another is named).
+ * Everything else is a question for the agent (/api/agent): the local model
+ * answers it, calling analysis tools when it needs to -- "compare flask and
+ * flaskk", "check the dependencies of requests", "did 1.2 get worse than 1.1?",
+ * or a follow-up about the analyses already on screen. Plain package names
+ * never go through the model: they take the fast path straight to /api/analyze.
  */
 const NAME = '[A-Za-z0-9][A-Za-z0-9._-]*'
 const VERSION = '(?:\\s*(?:==|@|\\s)\\s*v?\\d[\\w.!+-]*)?'
@@ -37,6 +40,9 @@ const CHAT_WORDS = new Set([
   'so', 'continue', 'go', 'hi', 'hello', 'hey', 'help', 'it', 'this', 'that',
   'these', 'those', 'them', 'they', 'one', 'package', 'same', 'again', 'code',
   'evidence', 'summary', 'summarize', 'summarise', 'example', 'examples',
+  // Requests that need tools: `check dependencies` is not package `dependencies`.
+  'compare', 'dependencies', 'dependency', 'deps', 'versions', 'version', 'diff',
+  'releases', 'history', 'maintainers', 'typosquat', 'typosquats', 'feature', 'features',
 ])
 
 export type Route = { kind: 'analyze'; spec: string } | { kind: 'question'; text: string }

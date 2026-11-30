@@ -10,6 +10,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
+# The engine modules (fetch, assess, predict, similarity) live with the MCP server.
+sys.path.insert(0, str(ROOT / "mcp_server"))
 sys.path.insert(0, str(ROOT / "ml"))
 
 import llm  # noqa: E402

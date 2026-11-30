@@ -37,7 +37,7 @@ import pandas as pd
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 sys.path.insert(0, str(Path(__file__).parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp_server"))
 
 from behaviour import capabilities  # noqa: E402
 from config import DATA, FEATURES_PARQUET, MODELS, PROCESSED, REPORTS  # noqa: E402
