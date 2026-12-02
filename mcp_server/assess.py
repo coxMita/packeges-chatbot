@@ -34,11 +34,13 @@ PRIOR_HIGH = 0.10
 SUSPICIOUS_CHANCE = 50.0
 EPS = 1e-4
 
-# Measured, not modelled (ml/report.py, live set): of 27 OSSF-reported malware
+# Measured, not modelled (live set, ml/live.py): of 27 OSSF-reported malware
 # packages absent from the dataset and still downloadable from PyPI -- malware
-# that has so far evaded removal -- 7 reach malicious and 2 suspicious. Several
-# of the rest show no payload in the version still published.
-NOVEL_MALWARE_CAUGHT = "9 of 27"
+# that has so far evaded removal -- the per-file detector puts 6 in malicious and
+# 1 in suspicious from the classifier alone (similarity, which can only add
+# "suspicious", not yet re-run). Several of the rest show no payload in the
+# version still published. The previous detector: 9 of 27, with similarity.
+NOVEL_MALWARE_CAUGHT = "7 of 27"
 
 
 def _logit(p: float) -> float:
@@ -85,7 +87,21 @@ class Assessor:
             model, x = cal["both"], [_logit(clf_prob), sim_share]
             sim_flag = sim_share >= cal["sim_flag"]
             basis = "classifier and code similarity"
-        if cal.get("capability_gate"):
+        if cal.get("decision_rule") == "model":
+            # Chosen on never-seen malware families, 2025 months (config R3c in
+            # ml/generalize.py): the classifier -- package model or worst file --
+            # alone decides "malicious". A capability gate on top lost recall
+            # there without being needed for the 95% precision bar.
+            tier = ("malicious" if clf_flag
+                    else "suspicious" if sim_flag or clf_review
+                    else "clean")
+            if clf_flag and not has_capability:
+                basis += "; no concrete malicious capability was found, so read the flagged files"
+            elif clf_review and not clf_flag:
+                basis += "; below the classifier's alarm threshold but high enough to review"
+            elif sim_flag and not clf_flag:
+                basis += "; the code resembles known malware, but the classifier does not flag it"
+        elif cal.get("capability_gate"):
             # Soft capability gate (ml/generalize.py): chosen on unseen malware
             # families, 2025 months, and held on 2026 months at ~95% precision.
             # Malicious needs the classifier AND a concrete capability, or the

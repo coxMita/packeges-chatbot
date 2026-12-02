@@ -24,6 +24,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ml"))
 
+import file_model as fm  # noqa: E402
 from config import MODELS  # noqa: E402
 from behaviour import capabilities  # noqa: E402
 from features import describe, extract_features, feature_names  # noqa: E402
@@ -104,6 +105,11 @@ class Verdict:
     embed_probability: float | None = None
     # Concrete malicious capabilities found in the code (ml/behaviour.py).
     capabilities: list[dict[str, Any]] = field(default_factory=list)
+    # ml/file_model.py: the package model's own score, the worst file's score,
+    # and the most suspicious files (paths and probabilities only, never code).
+    package_probability: float | None = None
+    file_probability: float | None = None
+    worst_files: list[dict[str, Any]] = field(default_factory=list)
     # Every feature's (value, SHAP contribution), not just the top evidence.
     # Internal: used to diff two versions (mcp_server compare_versions), never
     # serialised into the payload.
@@ -122,6 +128,11 @@ class Verdict:
             ),
             "evidence": [e.to_dict() for e in self.evidence],
             "capabilities": self.capabilities,
+            "file_model": None if self.file_probability is None else {
+                "package_probability": round(self.package_probability, 4),
+                "worst_file_probability": round(self.file_probability, 4),
+                "worst_files": self.worst_files,
+            },
         }
 
 
@@ -158,7 +169,14 @@ class Scorer:
         feats = extract_features(root, package_name, popular_names or set())
         x = np.array([[feats[c] for c in self.feature_names]], dtype=np.float32)
 
-        prob = float(self.gbdt["model"].predict(x)[0])
+        prob = pkg_prob = float(self.gbdt["model"].predict(x)[0])
+        file_prob, worst = None, []
+        if self.gbdt.get("file_model") is not None:
+            # Score every file on its own; the package is as suspicious as its
+            # worst file or its package-level score, whichever is higher.
+            files = fm.score_package(self.gbdt["file_model"], self.gbdt["file_cols"], root)
+            file_prob, worst = files["max"], files["files"]
+            prob = float(fm.combine(pkg_prob, file_prob, self.gbdt["combiner"])[()])
         threshold = float(self.gbdt["threshold"])
         is_malicious = prob >= threshold
 
@@ -179,6 +197,9 @@ class Scorer:
             threshold=threshold,
             evidence=evidence,
             attributions=attributions,
+            package_probability=pkg_prob,
+            file_probability=file_prob,
+            worst_files=worst,
             capabilities=[{"feature": c, "count": round(float(feats[c]), 2), "description": describe(c)}
                           for c in capabilities(feats)],
         )

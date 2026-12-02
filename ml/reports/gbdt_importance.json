@@ -1,378 +1,358 @@
 [
   {
     "feature": "pkg_n_files",
-    "gain": 49140.8337841481
+    "gain": 39505.26975750923
   },
   {
     "feature": "pkg_loc",
-    "gain": 12937.094959648326
+    "gain": 10377.91246779263
   },
   {
     "feature": "autorun_categories",
-    "gain": 7932.476287469268
+    "gain": 6237.047366023064
   },
   {
     "feature": "call_network_per_kloc",
-    "gain": 6255.225152075291
+    "gain": 3931.1830744743347
   },
   {
     "feature": "worst_file_danger",
-    "gain": 3818.508916324936
+    "gain": 2794.3381119072437
   },
   {
     "feature": "worst_file_categories",
-    "gain": 3320.246483631432
+    "gain": 2205.5515027344227
   },
   {
     "feature": "pkg_has_readme",
-    "gain": 3272.1437169760466
-  },
-  {
-    "feature": "obf_ident_unique_ratio",
-    "gain": 2696.2556020971388
+    "gain": 2185.3662459254265
   },
   {
     "feature": "worst_file_suspicious_per_kloc",
-    "gain": 1614.0036911666393
+    "gain": 1604.8073202818632
   },
   {
     "feature": "obf_max_line_len",
-    "gain": 1591.7023154442431
-  },
-  {
-    "feature": "obf_str_len_max",
-    "gain": 1537.3871687538922
-  },
-  {
-    "feature": "call_process_per_kloc",
-    "gain": 1402.0215053781867
-  },
-  {
-    "feature": "obf_str_entropy_mean",
-    "gain": 1328.8769684825093
-  },
-  {
-    "feature": "pkg_py_file_ratio",
-    "gain": 1191.9823780097067
-  },
-  {
-    "feature": "net_suspicious_host",
-    "gain": 1162.8006340116262
-  },
-  {
-    "feature": "pkg_typosquat_distance",
-    "gain": 1129.3851756975055
-  },
-  {
-    "feature": "decode_then_exec",
-    "gain": 1112.9953128546476
-  },
-  {
-    "feature": "install_hook_subclass",
-    "gain": 972.9407691061497
-  },
-  {
-    "feature": "obf_str_entropy_max",
-    "gain": 948.7145205456764
-  },
-  {
-    "feature": "call_suspicious_import",
-    "gain": 939.2719997894019
-  },
-  {
-    "feature": "obf_str_len_mean",
-    "gain": 935.4962132945657
-  },
-  {
-    "feature": "decode_calls_per_kloc",
-    "gain": 759.1764536127448
-  },
-  {
-    "feature": "obf_ident_len_mean",
-    "gain": 750.4409004177724
-  },
-  {
-    "feature": "pkg_loc_per_file",
-    "gain": 625.4697332624346
-  },
-  {
-    "feature": "obf_non_ascii_ratio",
-    "gain": 618.1287319436669
+    "gain": 1211.0303796827793
   },
   {
     "feature": "pkg_n_py_files",
-    "gain": 563.982414781116
+    "gain": 1111.8396703228354
   },
   {
-    "feature": "obf_ident_single_char_ratio",
-    "gain": 547.5951118990779
+    "feature": "install_hook_subclass",
+    "gain": 1092.4027849435806
   },
   {
-    "feature": "call_try_except_pass",
-    "gain": 516.1780393933877
+    "feature": "pkg_typosquat_distance",
+    "gain": 1031.2587506771088
   },
   {
-    "feature": "proc_hidden",
-    "gain": 488.94519236683846
+    "feature": "obf_str_len_max",
+    "gain": 962.2146293818951
+  },
+  {
+    "feature": "net_suspicious_host",
+    "gain": 923.0950340032578
+  },
+  {
+    "feature": "decode_then_exec",
+    "gain": 908.6769496202469
+  },
+  {
+    "feature": "obf_str_entropy_mean",
+    "gain": 807.0290198326111
+  },
+  {
+    "feature": "call_suspicious_import",
+    "gain": 774.2154487371445
+  },
+  {
+    "feature": "pkg_py_file_ratio",
+    "gain": 773.670311704278
+  },
+  {
+    "feature": "call_process_per_kloc",
+    "gain": 715.0405612885952
+  },
+  {
+    "feature": "obf_ident_unique_ratio",
+    "gain": 657.1090010851622
   },
   {
     "feature": "install_net_at_toplevel",
-    "gain": 438.5451840311289
+    "gain": 632.6229640245438
   },
   {
-    "feature": "call_dunder_access",
-    "gain": 390.1971784308553
+    "feature": "decode_calls_per_kloc",
+    "gain": 608.634901098907
   },
   {
-    "feature": "net_url_count",
-    "gain": 318.49982292950153
+    "feature": "proc_hidden",
+    "gain": 563.3284241557121
   },
   {
-    "feature": "install_has_setup_py",
-    "gain": 303.8251293450594
+    "feature": "call_try_except_pass",
+    "gain": 525.0662028491497
   },
   {
-    "feature": "flow_decode_exec",
-    "gain": 277.17172399908304
+    "feature": "obf_str_entropy_max",
+    "gain": 509.1235012114048
   },
   {
-    "feature": "install_toplevel_call",
-    "gain": 263.8168098181486
+    "feature": "obf_str_len_mean",
+    "gain": 468.3930518478155
   },
   {
-    "feature": "obf_high_entropy_count",
-    "gain": 241.86237283796072
+    "feature": "pkg_loc_per_file",
+    "gain": 430.6914332509041
   },
   {
-    "feature": "pth_code_lines",
-    "gain": 238.49915596842766
+    "feature": "obf_non_ascii_ratio",
+    "gain": 356.7731150239706
   },
   {
-    "feature": "net_hardcoded_ip",
-    "gain": 217.57414913433604
-  },
-  {
-    "feature": "call_process",
-    "gain": 195.74752475321293
+    "feature": "autorun_install_env",
+    "gain": 345.822998046875
   },
   {
     "feature": "autorun_import_process",
-    "gain": 194.5301492512226
+    "gain": 281.22874385118484
   },
   {
-    "feature": "exfil_browser",
-    "gain": 194.20220389962196
+    "feature": "obf_ident_len_mean",
+    "gain": 267.2885096669197
   },
   {
-    "feature": "autorun_import_decode",
-    "gain": 189.92831096053123
+    "feature": "flow_decode_exec",
+    "gain": 263.94526863098145
   },
   {
-    "feature": "obf_long_line_count",
-    "gain": 186.03678666474298
+    "feature": "install_has_setup_py",
+    "gain": 260.06723523139954
+  },
+  {
+    "feature": "obf_ident_single_char_ratio",
+    "gain": 248.15916439890862
   },
   {
     "feature": "n_danger_files",
-    "gain": 179.40905739367008
+    "gain": 227.221585765481
+  },
+  {
+    "feature": "exfil_browser",
+    "gain": 219.27804946899414
+  },
+  {
+    "feature": "net_hardcoded_ip",
+    "gain": 215.46956777572632
+  },
+  {
+    "feature": "call_process",
+    "gain": 203.34536933898926
+  },
+  {
+    "feature": "call_dunder_access",
+    "gain": 162.91505733132362
+  },
+  {
+    "feature": "net_url_count",
+    "gain": 162.4984582066536
+  },
+  {
+    "feature": "obf_long_line_count",
+    "gain": 162.30395287275314
+  },
+  {
+    "feature": "install_toplevel_call",
+    "gain": 148.55096086859703
+  },
+  {
+    "feature": "pth_code_lines",
+    "gain": 135.69091406464577
+  },
+  {
+    "feature": "autorun_import_decode",
+    "gain": 134.00650024414062
   },
   {
     "feature": "exfil_total_per_kloc",
-    "gain": 175.82788325846195
-  },
-  {
-    "feature": "call_exec_per_kloc",
-    "gain": 170.29193095117807
-  },
-  {
-    "feature": "autorun_install_network",
-    "gain": 166.3562323153019
-  },
-  {
-    "feature": "pkg_has_license",
-    "gain": 158.61088727414608
+    "gain": 106.20522174239159
   },
   {
     "feature": "call_lambda",
-    "gain": 151.97880437225103
-  },
-  {
-    "feature": "call_dynamic_attr",
-    "gain": 142.98398818075657
-  },
-  {
-    "feature": "call_import_in_function",
-    "gain": 142.8866487517953
-  },
-  {
-    "feature": "pkg_has_tests",
-    "gain": 113.57679679989815
-  },
-  {
-    "feature": "decode_calls",
-    "gain": 112.87149024009705
-  },
-  {
-    "feature": "obf_b64ish_count",
-    "gain": 112.16234757751226
-  },
-  {
-    "feature": "call_network",
-    "gain": 94.07873497158289
+    "gain": 101.06611280143261
   },
   {
     "feature": "install_has_cmdclass",
-    "gain": 76.23826591670513
+    "gain": 99.41483354568481
   },
   {
-    "feature": "call_env_read",
-    "gain": 76.07337759435177
+    "feature": "call_import_in_function",
+    "gain": 91.74897015094757
   },
   {
-    "feature": "call_file_write",
-    "gain": 70.65288796648383
+    "feature": "obf_b64ish_count",
+    "gain": 88.79754334688187
   },
   {
-    "feature": "call_exec",
-    "gain": 69.33274401724339
+    "feature": "call_dynamic_attr",
+    "gain": 82.4363648891449
   },
   {
-    "feature": "autorun_import_exec",
-    "gain": 60.77535845339298
+    "feature": "call_network",
+    "gain": 74.21969690918922
   },
   {
-    "feature": "autorun_spawn",
-    "gain": 53.493027061223984
-  },
-  {
-    "feature": "exfil_total",
-    "gain": 52.283556789159775
-  },
-  {
-    "feature": "call_deserialize",
-    "gain": 48.570890218019485
-  },
-  {
-    "feature": "install_toplevel_stmts",
-    "gain": 48.00951215624809
+    "feature": "obf_high_entropy_count",
+    "gain": 65.1545102596283
   },
   {
     "feature": "call_deserialize_per_kloc",
-    "gain": 47.7568269893527
+    "gain": 61.104596734046936
   },
   {
-    "feature": "flow_download_execute",
-    "gain": 46.89216084778309
+    "feature": "call_exec_per_kloc",
+    "gain": 60.82267366349697
+  },
+  {
+    "feature": "pkg_has_license",
+    "gain": 60.33939075469971
+  },
+  {
+    "feature": "autorun_install_network",
+    "gain": 54.355257630348206
+  },
+  {
+    "feature": "call_file_write",
+    "gain": 46.975860714912415
+  },
+  {
+    "feature": "decode_calls",
+    "gain": 45.81931671500206
+  },
+  {
+    "feature": "call_env_read",
+    "gain": 42.50851725041866
+  },
+  {
+    "feature": "exfil_total",
+    "gain": 34.42301034927368
+  },
+  {
+    "feature": "autorun_import_exec",
+    "gain": 32.991390228271484
   },
   {
     "feature": "pkg_n_binaries",
-    "gain": 34.68877276778221
+    "gain": 32.535058468580246
   },
   {
-    "feature": "pkg_parse_failures",
-    "gain": 33.96816988289356
+    "feature": "pkg_has_tests",
+    "gain": 31.976606011390686
+  },
+  {
+    "feature": "flow_download_execute",
+    "gain": 30.024050772190094
   },
   {
     "feature": "net_suspicious_tld",
-    "gain": 32.44867656752467
+    "gain": 29.34380304813385
   },
   {
-    "feature": "bin_orphan_modules",
-    "gain": 25.016824811697006
+    "feature": "pkg_parse_failures",
+    "gain": 29.213859349489212
   },
   {
-    "feature": "bin_exfil_refs",
-    "gain": 23.16413974761963
+    "feature": "call_exec",
+    "gain": 24.301680147647858
   },
   {
-    "feature": "call_computed_import",
-    "gain": 17.4843737706542
-  },
-  {
-    "feature": "obf_hexish_count",
-    "gain": 16.713729113340378
-  },
-  {
-    "feature": "exfil_cloud",
-    "gain": 13.804346024990082
-  },
-  {
-    "feature": "exfil_ssh",
-    "gain": 11.297513782978058
-  },
-  {
-    "feature": "call_chmod",
-    "gain": 10.579037286806852
+    "feature": "autorun_spawn",
+    "gain": 17.446262180805206
   },
   {
     "feature": "exfil_env",
-    "gain": 8.985472083091736
+    "gain": 10.649714767932892
   },
   {
-    "feature": "proc_python_inline",
-    "gain": 8.210099935531616
+    "feature": "call_chmod",
+    "gain": 9.936999917030334
   },
   {
-    "feature": "flow_net_to_file",
-    "gain": 7.813607066869736
-  },
-  {
-    "feature": "autorun_import_write",
-    "gain": 5.828849017620087
-  },
-  {
-    "feature": "install_exec_at_toplevel",
-    "gain": 5.370732009410858
-  },
-  {
-    "feature": "autorun_install_write",
-    "gain": 4.4058599174022675
-  },
-  {
-    "feature": "autorun_import_network",
-    "gain": 4.321352005004883
-  },
-  {
-    "feature": "flow_tainted_process",
-    "gain": 3.3833230435848236
-  },
-  {
-    "feature": "bin_url_count",
-    "gain": 3.263714075088501
-  },
-  {
-    "feature": "autorun_install_process",
-    "gain": 3.094706043601036
+    "feature": "flow_hidden_endpoint",
+    "gain": 7.509461879730225
   },
   {
     "feature": "exfil_token",
-    "gain": 2.1191830188035965
+    "gain": 6.719892859458923
+  },
+  {
+    "feature": "flow_net_to_file",
+    "gain": 6.604040145874023
+  },
+  {
+    "feature": "proc_python_inline",
+    "gain": 6.288701951503754
+  },
+  {
+    "feature": "bin_url_count",
+    "gain": 6.088600158691406
+  },
+  {
+    "feature": "exfil_ssh",
+    "gain": 5.7812939286231995
+  },
+  {
+    "feature": "exfil_cloud",
+    "gain": 3.8811899423599243
+  },
+  {
+    "feature": "obf_hexish_count",
+    "gain": 3.6647799611091614
+  },
+  {
+    "feature": "call_deserialize",
+    "gain": 3.3681470155715942
+  },
+  {
+    "feature": "call_computed_import",
+    "gain": 1.343440055847168
   },
   {
     "feature": "autorun_import_env",
-    "gain": 2.003441959619522
+    "gain": 0.0
   },
   {
-    "feature": "exfil_wallet",
-    "gain": 1.7065800428390503
-  },
-  {
-    "feature": "autorun_install_exec",
-    "gain": 1.621000051498413
+    "feature": "autorun_import_network",
+    "gain": 0.0
   },
   {
     "feature": "autorun_import_secret",
-    "gain": 0.5385689735412598
+    "gain": 0.0
+  },
+  {
+    "feature": "autorun_import_write",
+    "gain": 0.0
   },
   {
     "feature": "autorun_install_decode",
     "gain": 0.0
   },
   {
-    "feature": "autorun_install_env",
+    "feature": "autorun_install_exec",
+    "gain": 0.0
+  },
+  {
+    "feature": "autorun_install_process",
     "gain": 0.0
   },
   {
     "feature": "autorun_install_secret",
+    "gain": 0.0
+  },
+  {
+    "feature": "autorun_install_write",
     "gain": 0.0
   },
   {
@@ -384,7 +364,15 @@
     "gain": 0.0
   },
   {
+    "feature": "bin_exfil_refs",
+    "gain": 0.0
+  },
+  {
     "feature": "bin_net_indicators",
+    "gain": 0.0
+  },
+  {
+    "feature": "bin_orphan_modules",
     "gain": 0.0
   },
   {
@@ -396,11 +384,11 @@
     "gain": 0.0
   },
   {
-    "feature": "flow_charcode_exec",
+    "feature": "exfil_wallet",
     "gain": 0.0
   },
   {
-    "feature": "flow_hidden_endpoint",
+    "feature": "flow_charcode_exec",
     "gain": 0.0
   },
   {
@@ -412,7 +400,19 @@
     "gain": 0.0
   },
   {
+    "feature": "flow_tainted_process",
+    "gain": 0.0
+  },
+  {
+    "feature": "install_exec_at_toplevel",
+    "gain": 0.0
+  },
+  {
     "feature": "install_proc_at_toplevel",
+    "gain": 0.0
+  },
+  {
+    "feature": "install_toplevel_stmts",
     "gain": 0.0
   },
   {
