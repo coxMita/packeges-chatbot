@@ -17,15 +17,14 @@ jobs:
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
           enable-cache: true
           cache-dependency-glob: requirements.txt
-      # Same install as setup.sh: CPU torch from its own index (keeps uv's
+      # setup-uv creates .venv (python-version set). Same install as setup.sh: CPU torch from its own index (keeps uv's
       # dependency-confusion protection on), then the pinned requirements.
-      - run: uv venv --python 3.12
       - run: uv pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
       - run: uv pip install -r requirements.txt
       - run: uv run --no-project python -m pytest -q ml/tests mcp_server/tests
@@ -37,8 +36,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
