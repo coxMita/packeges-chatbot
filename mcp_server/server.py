@@ -18,6 +18,7 @@ from __future__ import annotations
 import inspect
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Annotated, Any, Awaitable, Callable
 
@@ -78,16 +79,25 @@ Version = Annotated[str, Field(
 async def _run(tool: str, work: Callable[[], Awaitable[Any] | Any]) -> Any:
     """Apply the tool's time limit and turn anticipated failures into tool errors
     whose text starts with a kind tag, e.g. "[not_found] 'x' is not on PyPI"."""
+    t0 = time.monotonic()
+    status = "error"
     try:
         with anyio.fail_after(TIMEOUTS[tool]):
             result = work()
-            return await result if inspect.isawaitable(result) else result
+            result = await result if inspect.isawaitable(result) else result
+        status = "ok"
+        return result
     except TimeoutError:
+        status = "timeout"
         raise ToolError(f"[timeout] {tool} took longer than {TIMEOUTS[tool]:.0f}s") from None
     except InvalidInput as exc:
+        status = "invalid"
         raise ToolError(f"[invalid] {exc}") from None
     except ToolFailure as exc:
+        status = exc.kind
         raise ToolError(f"[{exc.kind}] {exc}") from None
+    finally:
+        print(f"[tool] {tool} {status} in {time.monotonic() - t0:.2f}s", flush=True)
 
 
 @mcp.tool(

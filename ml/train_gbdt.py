@@ -36,6 +36,7 @@ from sklearn.model_selection import StratifiedGroupKFold
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import file_model as fm
 from behaviour import MONOTONE_PREFIXES
 from config import FEATURES_PARQUET, MODELS, PROCESSED, RANDOM_SEED, REPORTS, ensure_dirs
 from features import feature_names
@@ -64,6 +65,8 @@ TUNED = REPORTS / "gbdt_params.json"
 # Out-of-fold benign false-positive rate for the lower "review" threshold:
 # above it a package is sent to a human (suspicious) rather than cleared.
 REVIEW_FPR = 0.01
+# Out-of-fold false-positive rate of the alarm threshold itself ("malicious").
+ALARM_FPR = 0.005
 # ...and for the upper "strict" threshold: above it the classifier alone is
 # enough for the malicious tier, without a second vote from similarity.
 STRICT_FPR = 0.001
@@ -183,15 +186,39 @@ def main() -> int:
     # --- cross-validated fit, for an honest threshold and a stable round count
     oof, rounds = cv_oof(X, y, groups, params, folds=args.folds)
 
+    # --- file-level model (ml/file_model.py): every file scored on its own, so
+    # one injected file is not diluted by the package around it. Cross-fitted on
+    # the same grouped folds, so its training-row scores are out-of-fold too.
+    rows = np.arange(len(train_df))
+    files = fm.dataset_file_table(train_df.assign(row=rows))
+    files = files[fm.runs_by_itself(files)]
+    agg, file_model, file_cols = fm.crossfit(
+        files, pd.Series(y, index=rows), pd.Series(groups, index=rows), rows, np.array([], int))
+    oof_file = agg["file_model_max"].reindex(rows).fillna(0.0).to_numpy()
+    print(f"[file] {len(files)} files of {files['row'].nunique()} packages; out-of-fold "
+          f"PR-AUC of the worst file {average_precision_score(y, oof_file):.4f}")
+
+    # The shipped score: max of the two Platt-calibrated probabilities (config
+    # R3c in ml/generalize.py -- chosen on never-seen families, 2025 months).
+    # Every threshold below is on this combined score.
+    real = (train_df["pool"] != "synthetic").to_numpy()
+    combiner = {"package": fm.platt_fit(oof[real], y[real]), "file": fm.platt_fit(oof_file[real], y[real])}
+    score = fm.combine(oof, oof_file, combiner)
+
     # Thresholds are set on real packages only: the synthetic benign controls
     # are harder than real code and would push every threshold up.
-    real = (train_df["pool"] != "synthetic").to_numpy()
-    y_real, oof_real = y[real], oof[real]
+    y_real, oof_real = y[real], score[real]
     print(f"\n[cv] out-of-fold (real packages) ROC-AUC {roc_auc_score(y_real, oof_real):.4f} | "
-          f"PR-AUC {average_precision_score(y_real, oof_real):.4f}")
+          f"PR-AUC {average_precision_score(y_real, oof_real):.4f} (package model alone "
+          f"{average_precision_score(y_real, oof[real]):.4f})")
 
-    threshold = tune_threshold(y_real, oof_real)
-    print(f"[cv] tuned threshold {threshold:.3f} (F{FBETA}-optimal, precision-weighted)")
+    # The alarm threshold of the decision rule chosen on never-seen families
+    # (ml/reports/recall_decisions.md, config R7): 0.5% out-of-fold false alarms.
+    # (The F0.5-optimal cut is printed for comparison.)
+    f05 = tune_threshold(y_real, oof_real)
+    threshold = threshold_at_fpr(y_real, oof_real, ALARM_FPR)
+    print(f"[cv] alarm threshold {threshold:.3f} ({ALARM_FPR:.1%} out-of-fold false-positive rate; "
+          f"F{FBETA}-optimal would be {f05:.3f})")
     review = min(threshold_at_fpr(y_real, oof_real, REVIEW_FPR), threshold)
     print(f"[cv] review threshold {review:.3f} ({REVIEW_FPR:.0%} out-of-fold false-positive rate)")
     strict = max(threshold_at_fpr(y_real, oof_real, STRICT_FPR), threshold)
@@ -231,6 +258,14 @@ def main() -> int:
         "cv_pr_auc": float(average_precision_score(y_real, oof_real)),
         "include_future": bool(args.include_future),
         "feature_version": 3,
+        # ml/file_model.py: the file-level model and how its score combines with
+        # the package model's. `threshold` etc. are on the combined score.
+        "file_model": file_model,
+        "file_cols": file_cols,
+        "combiner": combiner,
+        # The decision rule chosen on the dev months (ml/reports/recall_decisions.md):
+        # malicious when the combined score clears `threshold`; no capability gate.
+        "decision_rule": "model",
     }
     with open(MODELS / "gbdt.pkl", "wb") as fh:
         pickle.dump(artifact, fh)

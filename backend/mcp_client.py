@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -98,6 +99,14 @@ class ToolClient:
             return False
 
     async def call(self, name: str, args: dict, timeout: float = 200.0) -> ToolResult:
+        t0 = time.monotonic()
+        print(f"[mcp] -> {name} {json.dumps(args, ensure_ascii=False)[:200]}")
+        res = await self._call(name, args, timeout)
+        status = "ok" if res.ok else f"error[{res.kind}] {res.error[:120]}"
+        print(f"[mcp] <- {name} {status} in {time.monotonic() - t0:.1f}s")
+        return res
+
+    async def _call(self, name: str, args: dict, timeout: float) -> ToolResult:
         for attempt in (1, 2):
             if not await self.wait_ready():
                 return ToolResult(False, None, "the analysis server is not reachable", "transport")

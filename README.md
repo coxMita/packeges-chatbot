@@ -39,7 +39,8 @@ analysis, inside `mcp-tools`:
   ml/features.py ─────────────► 64 named static features
           │                     AST walk + text statistics
           ▼
-  LightGBM ───────────────────► probability → verdict + confidence
+  LightGBM (package) ─┐
+  LightGBM (per file) ┴► max of calibrated scores → verdict + confidence
           │
           ├── SHAP ───────────► ranked per-feature attribution
           │                         │
@@ -228,6 +229,7 @@ or the VS Code Draw.io extension):
 
 | File | Shows |
 |---|---|
+| `system-diagram.svg` / `.png` | one-page overview: offline training → model artifacts → online chat, MCP tools and the `analyze_package` pipeline, results |
 | `architecture.drawio` | software components: UI, nginx, API modules, LLM, artifacts, offline pipeline |
 | `deployment.drawio` | Docker Compose deployment: containers, networks, volumes, ports, egress |
 | `sequence-analysis.drawio` | analyse → explain (SSE) → follow-up question |
@@ -334,17 +336,21 @@ on the 2025 months and is reported on the 2026 months:
 | | Accuracy | Precision | Recall | FPR |
 |---|---|---|---|---|
 | Before (v1 features) | 97.3% | 82.8% | 71.4% | 1.0% |
-| **Now (behaviour features + capability gate)** | **97.9%** | **94.6%** | 69.6% | **0.26%** |
+| Behaviour features + capability gate | 97.9% | 94.6% [89.1, 98.8] | 69.6% [63.8, 76.0] | 0.26% |
+| **Now (+ per-file model, tuned)** | **98.2%** | **94.9% [90.1, 98.7]** | **74.5% [68.5, 80.1]** | **0.26%** |
 
-On a balanced 50/50 mix the same rates give 99.6% precision and 84.7% accuracy.
-Recall is the remaining gap; see *Generalising to unseen packages* below.
+95% CIs from a family-cluster bootstrap (malware families resampled, 1,000 draws). On
+malware with a visible payload (537 of 576) recall is 78.8%; on payload-less probes
+(39), 15.4%. The gain is in large packages: recall on 31+-file malware rose from 31% to
+71%. Full per-configuration table: [`ml/reports/recall.md`](ml/reports/recall.md).
 
 **Outside the dataset** means 247 live PyPI packages that appear nowhere in the data:
-- **27 malware** reported to OSSF and still downloadable. The detector flags 9 (7 malicious,
-  2 suspicious). This is by selection the malware that has evaded removal, and several of
-  the rest show no payload in the version still published.
-- **220 benign** (random and mid-popularity). The detector calls 1 malicious and 6
-  suspicious. These labels are unverified.
+- **27 malware** reported to OSSF and still downloadable. The classifier alone flags 7
+  (6 malicious, 1 suspicious); the previous detector flagged 9 with similarity. This is by
+  selection the malware that has evaded removal, and several of the rest show no payload
+  in the version still published.
+- **220 benign** (random and mid-popularity). The classifier calls 3 malicious and 1
+  suspicious (previously 1 and 6, with similarity). These labels are unverified.
 
 ### Generalising to unseen packages
 
@@ -360,29 +366,55 @@ families. Error analysis on those misses found five causes, and each has a fix i
 | **Payloads outside Python:** compiled `__init__.so`, `.pth` start-up hooks, `ctypes.CDLL` of a bundled library | printable strings of binaries, orphan compiled modules, `.pth` code lines, native loads |
 | **A 400-file cap** skipped the injected module in compromised 5,000-file libraries (`telnyx`, `litellm`) | a token pre-filter over *all* `.py` files for behaviour analysis |
 
-Two modelling changes on top:
+A **per-file model** (`ml/file_features.py`, `ml/file_model.py`) finishes the job
+dilution started. Every Python file is scored on its own by a second LightGBM, which is
+trained with multiple-instance labels: every file of a benign package is negative, and
+only the most dangerous file of a malicious package (by the `file_scan` ranking) is
+positive. The package score is the larger of the two Platt-calibrated scores (package
+model, worst file), so one injected file can raise the alarm alone. The server scores
+files at request time and shows the worst ones.
+
+Further modelling changes:
 - **Monotone constraints.** A danger signal can only raise the score, so a large,
   well-documented package can't cancel "downloads and runs a binary on import".
-- **A capability soft gate.** *Malicious* requires the classifier **and** a concrete
-  capability, unless the classifier clears its strict 0.1%-false-alarm threshold. Most
-  false alarms were tiny benign packages flagged on shape alone; the gate cut false
-  alarms by 3–4×.
+- **Tuned hyperparameters** for the package model (30-trial search, objective: dev
+  new-family recall at ≥ 95% precision). Worth +1.1 pt on dev but only +0.7 pt on the
+  2026 months, so most of the dev gain was selection.
+- **Decision rule:** *malicious* when the combined score clears its 0.5% out-of-fold
+  false-alarm threshold. The earlier capability soft gate is no longer needed for the
+  95% precision bar once the file model is in.
 
-Tried and rejected, by the same dev-set rule:
-- Synthetic trojanised packages: slightly worse on unseen families.
-- Dropping shape features: worse.
-- Recency weighting: no effect.
+Tried and rejected, by the same dev-set rule (dev recall at ≥ 95% dev precision; a
+step had to beat the incumbent by ≥ 1 pt). Log: [`ml/reports/recall_decisions.md`](ml/reports/recall_decisions.md).
+- Family-balanced weights, 1/√n: dev 78.2% vs 78.4% (tie). Capped at 20/family: 77.3%.
+- Forward-in-time thresholds (newest 3 months as holdout): dev 74.9%; with 1/√n weights
+  77.5%. Holdout thresholds came out *higher*, not lower.
+- File-model scores as extra package features (k=1, k=2): dev 78.4%, 77.1%.
+- Max with file model, top-2 files as positives: 79.9% (tie with top-1, which is simpler).
+- A behaviour-only second model (rank average or max): 77.8% / no rule at 95%; on top of
+  the file model 78.0% / none.
+- Hand-picked features from 20 missed dev packages: the two generalisable tricks found
+  (a native binary saved as `.py`, a whitespace-encoded payload) cover 3 of 108 misses.
+  Not added.
+- Fine-tuning the code encoder: skipped (no GPU; a fair per-month test is far over budget).
+- Earlier: synthetic trojanised packages (worse), dropping shape features (worse),
+  recency weighting (no effect).
 
 **Method.** Nothing was tuned on the numbers reported above:
 - Configurations were chosen on the validation split plus 2025 future-family malware.
-- The decision rule was chosen on the 2025 months, using a criterion fixed beforehand:
-  the most accurate rule with precision ≥ 95%.
+- Every configuration and decision rule was chosen on the 2025 months, using a criterion
+  fixed beforehand: the highest recall with precision ≥ 95%. Each decision was logged
+  before any 2026 score of that configuration existed.
 - The 2026 months and the live packages were used only for reporting.
 - Evaluating with monthly retraining follows TESSERACT (Pendlebury et al., USENIX
   Security 2019). A random split hides concept drift, and a single frozen model
   understates what a regularly retrained scanner does.
 
 <details><summary>Earlier results (v1 features, kept for the record)</summary>
+
+Behaviour features + capability soft gate (before the per-file model): unseen families
+2026, recall 69.6% at 94.6% precision, 0.26% FPR; live malware 9 of 27 flagged (7
+malicious, 2 suspicious).
 
 70/15/15 split, v1 features: test accuracy 96.3%, precision 99.5%, recall 94.3%. Future
 families: recall 63.8%. Live malware: 7 of 27 flagged. On the older 80/20, DataDog-only
@@ -486,6 +518,8 @@ ml/
   acquire_benign.py    popular + hard-negative pools, OSSF veto
   features.py          static feature extractor  ← core
   behaviour.py         autorun reachability, data flow, tradecraft, non-Python payloads
+  file_features.py     the same features per Python file → file_features.parquet
+  file_model.py        file-level model, cross-fitting, combined score (also served)
   generalize.py        unseen-family experiments + monthly-retraining evaluation
   live.py              live PyPI packages outside the dataset, stored for re-scoring
   build_dataset.py     → features.parquet
@@ -531,12 +565,17 @@ frontend/              React + Vite + TypeScript chat UI
 - **Novel obfuscation.** Model A can only see what someone wrote a feature for. A
   genuinely new packing scheme will evade it. Model B was meant to cover that gap but
   in practice misses the same padded packages Model A does.
-- **Large packages are still harder.** Test recall is 99% for malware with ≤ 6 files, 80%
-  for 11–30 files and 62% for 31+ (up from 38% for 11+ before the behaviour features).
-- **New malware families: about 70% caught.** With monthly retraining, recall on
-  never-seen families averages ~70% at 94.6% precision. Weak months are the ones dominated
-  by compromised real libraries (Mar 2026: 47%) and by payload-less probes. Of 27 live
-  OSSF-reported packages still on PyPI, 9 are flagged.
+- **Mid-sized packages are now the weak spot.** On 2026 new families, recall is 83% for
+  malware with ≤ 6 files, 20% for 7–10, 32% for 11–30 and 71% for 31+ (31% before the
+  per-file model).
+- **New malware families: about 75% caught.** With monthly retraining, recall on
+  never-seen families is 74.5% [68.5, 80.1] at 94.9% precision. What is left is mostly
+  out of reach for static analysis of the package itself: placeholders and
+  dependency-confusion probes with no payload (12 of 20 inspected dev misses), payloads
+  in a dependency, and near-complete clones of real libraries where the injected code
+  reads like the library. Of 27 live
+  OSSF-reported packages still on PyPI, the classifier flags 7 (6 malicious, 1
+  suspicious; similarity not yet re-run).
 - **Retrain monthly.** These numbers assume it. A model frozen in June 2025 catches 66% of
   2026's new families; retrained monthly, 71% at the same threshold.
 - **The explainer is a 4B model.** It stays within the evidence but can still word

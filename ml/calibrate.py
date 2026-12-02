@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp_server"))
 
 from config import FEATURES_PARQUET, MODELS  # noqa: E402
 from similarity import SimilarityIndex, neighbour_vote  # noqa: E402
+import file_model as fm  # noqa: E402
 from behaviour import CAPABILITY  # noqa: E402
 from split import dataset_splits  # noqa: E402
 
@@ -72,6 +73,15 @@ def main() -> int:
     sims = idx.matrix[[pos[k] for k in key(test)]] @ matrix.T
     sim = np.array([neighbour_vote(row, matrix, is_mal)[2] for row in sims])
     clf = gbdt["model"].predict(test[gbdt["feature_names"]])
+    if gbdt.get("file_model") is not None:
+        # The shipped score is max(package model, worst file) -- ml/file_model.py.
+        rows = np.arange(len(test))
+        files = fm.dataset_file_table(test.assign(row=rows))
+        files = files[fm.runs_by_itself(files)]
+        cols = gbdt["file_cols"]
+        worst = fm.aggregate(files, gbdt["file_model"].predict(files[cols].to_numpy(np.float32)),
+                             rows)["file_model_max"].to_numpy()
+        clf = fm.combine(clf, worst, gbdt["combiner"])
     y = test["label"].to_numpy()
     base_rate = float(y.mean())
 
@@ -97,7 +107,11 @@ def main() -> int:
     # Capability gate (backend/assess.py): "malicious" needs something the code
     # can concretely do, unless the classifier clears its strict threshold.
     cap = (test[[c for c in CAPABILITY if c in test.columns]].to_numpy() > 0).any(axis=1)
-    malicious = (clf_flag & cap) | (clf >= strict)   # the soft gate, as backend/assess.py
+    rule = gbdt.get("decision_rule", "soft_gate")
+    # As mcp_server/assess.py: "model" (chosen on the 2025 dev months for the
+    # file-model detector) calls malicious on the classifier alone; the older
+    # "soft_gate" also needs a capability unless the score clears `strict`.
+    malicious = clf_flag if rule == "model" else (clf_flag & cap) | (clf >= strict)
     suspicious = ~malicious & (clf_flag | sim_flag | (clf >= review))
     print("\n tier         benign   malware")
     for name, m in [("malicious", malicious), ("suspicious", suspicious),
@@ -114,7 +128,8 @@ def main() -> int:
         "classifier_only": {"coef": clf_only.coef_[0].tolist(),
                             "intercept": float(clf_only.intercept_[0])},
         "n_heldout": int(len(y)),
-        "capability_gate": True,
+        "capability_gate": rule != "model",
+        "decision_rule": rule,
     }
     path = MODELS / "calibration.json"
     path.write_text(json.dumps(out, indent=2))

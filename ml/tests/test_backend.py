@@ -184,6 +184,24 @@ def test_strict_and_review_thresholds(tmp_path):
     assert a.assess(0.10, 0.10)["tier"] == "clean"
 
 
+def test_model_decision_rule_needs_no_capability_or_second_vote(tmp_path):
+    """decision_rule "model" (the file-model detector): the combined classifier
+    score alone decides malicious; review and similarity give suspicious."""
+    from assess import Assessor
+    cal = {"base_rate": 0.265, "sim_flag": 0.6, "classifier_threshold": 0.88,
+           "review_threshold": 0.83, "strict_threshold": 0.96, "n_heldout": 1,
+           "capability_gate": False, "decision_rule": "model",
+           "both": {"coef": [1.0, 4.0], "intercept": -2.0},
+           "classifier_only": {"coef": [1.0], "intercept": -1.0}}
+    (tmp_path / "c.json").write_text(json.dumps(cal))
+    a = Assessor(tmp_path / "c.json")
+    assert a.assess(0.90, 0.10, has_capability=False)["tier"] == "malicious"
+    assert a.assess(0.90, None, has_capability=True)["tier"] == "malicious"
+    assert a.assess(0.85, 0.10)["tier"] == "suspicious"   # review threshold
+    assert a.assess(0.10, 0.90)["tier"] == "suspicious"   # similarity only
+    assert a.assess(0.10, 0.10)["tier"] == "clean"
+
+
 def test_chance_respects_the_base_rate(tmp_path):
     """A rarer prior must always give a lower chance -- that is the whole point
     of not showing the raw 26%-malware test-set probability."""
