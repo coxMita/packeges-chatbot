@@ -34,12 +34,14 @@ from features import FEATURE_DESCRIPTIONS, _edit_distance_within, describe, typo
 from fetch import FetchedPackage, PackageNotFound, fetch_package
 from file_scan import scan_package
 from predict import Scorer
+import rules
 from similarity import SimilarityIndex
 from validate import check_name, check_spec, check_version, clean_url, clip, strip_code, NAME_RE
 
 CACHE_TTL = 600          # seconds an analysis is reused (compare/deps re-ask)
 CACHE_SIZE = 64
 N_POPULAR = 2000         # the typosquat reference list, as in features/training
+RULES_POPULAR = 5000     # hard rules compare against a wider list (ml/rules.py)
 
 OSSF_DIR = CACHE / "ossf-malicious-packages" / "osv" / "malicious" / "pypi"
 OSSF_NAMES = CACHE / "ossf-malicious-pypi.json"
@@ -73,6 +75,9 @@ class Engine:
         self.popular: set[str] = set()
         self._load_popular()
         self._known = KnownMalicious()
+        self.rules_popular: list[str] = []
+        self.known_good: set[str] = set()
+        self._load_rule_lists()
         self._cache: OrderedDict[tuple[str, str | None], tuple[float, dict, dict]] = OrderedDict()
         self._cpu_lock = threading.Lock()
         print(f"[engine] ready in {time.time() - t0:.1f}s "
@@ -88,6 +93,25 @@ class Engine:
         except Exception as exc:  # offline, or the cache has not been built yet
             print(f"[engine] typosquat reference list unavailable ({exc}); "
                   "the pkg_typosquat_distance feature will default to 'far'")
+
+    def _load_rule_lists(self) -> None:
+        """Reference lists for the hard rules (ml/rules.py): the top 5,000
+        projects to compare against, and every ranked project as known-good."""
+        try:
+            from acquire_benign import fetch_top_packages
+            ranked = [normalise(p) for p in fetch_top_packages()]
+            self.rules_popular = ranked[:RULES_POPULAR]
+            self.known_good = set(ranked)
+        except Exception as exc:
+            print(f"[engine] rule reference lists unavailable ({exc}); "
+                  "lookalike, shadowing and typosquat rules are off")
+
+    def rule_flags(self, root: Path, name: str) -> list[dict]:
+        if not self.rules_popular:
+            # Without reference lists only the credential rule can run.
+            return [f.to_dict() for f in rules.check_credentials(root)]
+        flags = rules.check(root, name, self.rules_popular, self.known_good, self._known.names())
+        return [f.to_dict() for f in flags]
 
     def health(self) -> dict:
         return {
@@ -147,6 +171,11 @@ class Engine:
         """Exactly the composition the pre-MCP /api/analyze ran (unstripped)."""
         verdict = self.scorer.score(pkg.root, pkg.name, self.popular)
         files = scan_package(pkg.root)
+        try:
+            flags = self.rule_flags(pkg.root, pkg.name)
+        except Exception as exc:  # a red-flag check must never sink the analysis
+            print(f"[rules] check failed for {pkg.name}: {exc}")
+            flags = []
 
         similar = None
         if self.similarity.ready:
@@ -170,10 +199,12 @@ class Engine:
             **verdict.to_dict(),
             "similarity": similar,
             "file_scan": files,
+            "rule_flags": flags,
             "assessment": self.assessor.assess(
                 verdict.malicious_probability,
                 similar["malicious_percent"] / 100 if similar else None,
                 has_capability=bool(verdict.capabilities),
+                rule_flags=flags,
             ),
         }
         return payload, verdict.attributions
@@ -407,6 +438,7 @@ def compact(p: dict) -> dict:
         "chance_high": a.get("chance_high"),
         "similarity_malicious_percent": sim["malicious_percent"] if sim else None,
         "capabilities": [c["feature"] for c in p.get("capabilities") or []],
+        "red_flags": [f["message"] for f in p.get("rule_flags") or []],
         "upload_time": (p.get("metadata") or {}).get("upload_time", ""),
     }
 
@@ -471,6 +503,10 @@ class KnownMalicious:
                 self.training = {normalise(r["package"]) for r in json.loads(idx.read_text())}
         except OSError as exc:
             print(f"[known] could not index the malicious lists: {exc}")
+
+    def names(self) -> set[str]:
+        """Every name on any local malicious list, normalised."""
+        return set(self.ossf) | self.ossf_names | set(self.datadog) | self.training
 
     def sizes(self) -> dict:
         return {"ossf": len(self.ossf) or len(self.ossf_names), "datadog": len(self.datadog)}

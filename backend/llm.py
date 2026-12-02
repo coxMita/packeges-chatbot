@@ -161,6 +161,11 @@ def evidence_lines(package: str, version: str, verdict: dict, metadata: dict) ->
         lines.append(f"CLOSE CALL: the probability is {side} the threshold. "
                      "Say that this verdict is borderline.")
 
+    flags = red_flag_lines(verdict)
+    if flags:
+        lines += ["", "RED FLAGS from fixed rules outside the classifier (mention every one, "
+                      "and say which ones are context only):"] + flags
+
     caps = verdict.get("capabilities") or []
     if caps:
         lines += ["", "Concrete capabilities found by reading the code (what it can actually do):"]
@@ -218,6 +223,18 @@ def evidence_lines(package: str, version: str, verdict: dict, metadata: dict) ->
                          f"{m['known_package']} (similarity {m['similarity']:.3f})")
 
     return lines
+
+
+def red_flag_lines(verdict: dict) -> list[str]:
+    """Hard-rule findings (ml/rules.py), sanitised: the payload comes back from
+    the client, so a message is cut to plain words and punctuation."""
+    out = []
+    for f in (verdict.get("rule_flags") or [])[:6]:
+        msg = re.sub(r"[^\w .,:;'()/`-]", "", str(f.get("message", "")))[:200]
+        if msg:
+            weight = "context only" if f.get("severity") == "info" else "raises the tier to SUSPICIOUS"
+            out.append(f"- {msg} ({weight})")
+    return out
 
 
 def _ident_path(path: str) -> str:

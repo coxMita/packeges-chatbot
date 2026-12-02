@@ -64,12 +64,17 @@ class Assessor:
             print(f"[assess] no calibration ({exc}); run `python ml/calibrate.py`")
 
     def assess(self, clf_prob: float, sim_share: float | None,
-               has_capability: bool = True) -> dict | None:
+               has_capability: bool = True, rule_flags: list[dict] | None = None) -> dict | None:
         """`sim_share` is in [0, 1], or None when similarity was unavailable.
 
         `has_capability`: the code can do something concretely malicious
         (ml/behaviour.CAPABILITY). With the gate on, a package flagged on shape
         alone is held at suspicious rather than called malicious.
+
+        `rule_flags`: hard rules (ml/rules.py) that fired. They sit outside the
+        classifier. A flag of severity "suspicious" raises a clean tier to
+        suspicious; "info" flags never change the tier. The calibrated chance
+        stays the classifier's own; it is not a rule output.
         """
         if not self.ready:
             return None
@@ -135,6 +140,12 @@ class Assessor:
             tier = "suspicious"
             basis += "; neither flags it alone, but together they lean malicious"
 
+        raising = [f for f in rule_flags or [] if f["severity"] != "info"]
+        raised = bool(raising) and tier == "clean"
+        if raised:
+            tier = "suspicious"
+            basis += "; raised by a red flag the classifier does not score: " + raising[0]["message"]
+
         return {
             "tier": tier,
             "classifier_flags": bool(clf_flag),
@@ -146,4 +157,5 @@ class Assessor:
             "basis": basis,
             "novel_malware_caught": NOVEL_MALWARE_CAUGHT,
             "has_capability": bool(has_capability),
+            "raised_by_rule": raised,
         }

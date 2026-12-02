@@ -422,6 +422,34 @@ dataset: PR-AUC 0.981, precision 0.996, recall 0.894.
 
 </details>
 
+### Red flags: hard rules next to the classifier
+
+The live malware the model misses is often not payload malware: a package whose payload
+sits in a lookalike dependency (`httpxyz`, `transformers4576`), one that ships a leaked
+key, installs itself as another project's import name (`enhancer` → `safety`), or is
+named one typo from a popular project (`sklern`). The model cannot learn signals its
+training malware barely contains, so `ml/rules.py` checks for them directly: read as
+text, nothing executed. Full numbers: [`ml/reports/rules.md`](ml/reports/rules.md).
+
+Chosen on DEV months and the 7,336 dataset benign packages, then reported on FINAL:
+
+| | DEV recall / precision | FINAL recall / precision | live malware | live benign |
+|---|---|---|---|---|
+| model alone (R7) | 81.1% / 95.2% | 74.5% / 94.9% | 6 of 27 | 3 of 220 |
+| + checks that raise the tier | 82.3% / 95.3% | 74.8% / 94.9% | 6 of 27 | 4 of 220 |
+| + every check (not shipped) | 84.3% / 76.3% | 76.9% / 70.8% | 14 of 27 | 7 of 220 |
+
+- **Raise the tier to suspicious:** an exfiltration channel (Discord/Slack webhook,
+  Telegram bot token) or a dependency reported as malicious. No benign package added on
+  DEV, evidence of intent.
+- **Info only** (shown in the card and to the LLM, the tier is unchanged): lookalike
+  dependencies, live-looking credentials, import-name takeovers, typosquatted names. Each
+  turns up in 0.1-0.6% of benign packages; letting them raise the tier would have taken
+  precision from 95% to 71-76%.
+- The checks were written after reading why live packages were missed, so the live
+  column is in-sample. On it, info flags mark 8 of the 21 missed live malware, and 4 of
+  220 benign packages.
+
 ### What the headline hides
 
 **A label leak, found and fixed.** The first model ranked `pkg_n_files` top by 10×
@@ -520,6 +548,8 @@ ml/
   behaviour.py         autorun reachability, data flow, tradecraft, non-Python payloads
   file_features.py     the same features per Python file → file_features.parquet
   file_model.py        file-level model, cross-fitting, combined score (also served)
+  rules.py             red flags outside the classifier (dependencies, keys, shadowing, typosquat)
+  eval_rules.py        their false alarms and added recall → reports/rules.md
   generalize.py        unseen-family experiments + monthly-retraining evaluation
   live.py              live PyPI packages outside the dataset, stored for re-scoring
   build_dataset.py     → features.parquet

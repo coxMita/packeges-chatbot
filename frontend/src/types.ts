@@ -74,6 +74,8 @@ export interface Assessment {
   basis: string
   novel_malware_caught: string
   has_capability?: boolean
+  /** True when a red flag (rule_flags) raised the tier above the models'. */
+  raised_by_rule?: boolean
 }
 
 export interface ScanHit {
@@ -124,6 +126,16 @@ export interface AnalysisResult {
   similarity: Similarity | null
   assessment: Assessment | null
   file_scan?: FileScan | null
+  /** Hard rules outside the classifier (ml/rules.py); they only raise the tier. */
+  rule_flags?: RuleFlag[]
+}
+
+export interface RuleFlag {
+  rule: 'dependency' | 'credential' | 'shadowing' | 'typosquat'
+  /** 'suspicious' raises a clean verdict to suspicious; 'info' is shown only. */
+  severity: 'suspicious' | 'info'
+  message: string
+  evidence: string
 }
 
 export interface Health {

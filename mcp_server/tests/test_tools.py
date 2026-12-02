@@ -218,6 +218,15 @@ async def test_analyze_package_parity(offline, name, version):
         direct = strip_code(old_analyze(offline.engine, pkg))
     finally:
         pkg.cleanup()
+    # The hard-rules layer (ml/rules.py, tested in ml/tests/test_rules.py) is new
+    # since the split. Peel it off; everything underneath must match exactly.
+    flags = via_mcp.pop("rule_flags")
+    assert isinstance(flags, list)
+    ass = via_mcp["assessment"]
+    assert direct["assessment"].pop("raised_by_rule") is False   # no flags passed
+    if ass.pop("raised_by_rule"):
+        assert flags
+        ass["tier"], ass["basis"] = direct["assessment"]["tier"], direct["assessment"]["basis"]
     _close(via_mcp, direct)
     assert via_mcp["verdict"] in ("malicious", "benign")
     assert via_mcp["assessment"]["tier"] in ("malicious", "suspicious", "clean")

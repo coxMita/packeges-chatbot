@@ -151,6 +151,7 @@ def model_view(a: dict) -> dict:
         "chance_malware_if_random_pypi_pct": ass.get("chance_low"),
         "chance_malware_if_already_suspected_pct": ass.get("chance_high"),
         "capabilities": [c["description"] for c in (a.get("capabilities") or [])[:6]] or "none found",
+        "red_flags": [line[2:] for line in llm.red_flag_lines(a)] or "none",
         "top_evidence": [
             {"feature": e["feature"], "meaning": e["description"],
              "observed": llm.describe_observation(e["feature"], e["value"]),

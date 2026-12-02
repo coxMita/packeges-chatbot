@@ -3,7 +3,7 @@ import { Disclosure } from './Disclosure'
 import { EvidenceTable } from './EvidenceTable'
 import { FileScanPanel } from './FileScanPanel'
 import { Gauge } from './Gauge'
-import { Bolt, Chart, Code, Nodes } from './Icons'
+import { Bolt, Chart, Code, Flag, Nodes } from './Icons'
 import { SimilarityPanel } from './SimilarityPanel'
 
 type Tier = 'malicious' | 'suspicious' | 'clean'
@@ -21,6 +21,7 @@ export function VerdictCard({ result }: { result: AnalysisResult }) {
   const scan = result.file_scan
   const flagged = scan?.files.length ?? 0
   const caps = result.capabilities ?? []
+  const flags = result.rule_flags ?? []
 
   return (
     <div className="card">
@@ -65,6 +66,30 @@ export function VerdictCard({ result }: { result: AnalysisResult }) {
           malware unlike it, this detector caught {a.novel_malware_caught}. Based on{' '}
           {a.basis}.
         </p>
+      )}
+
+      {flags.length > 0 && (
+        <Disclosure
+          icon={<Flag />}
+          title="Red flags"
+          meta={`${flags.length} ${flags.length === 1 ? 'rule' : 'rules'}`}
+          defaultOpen
+        >
+          <div className="caps">
+            {flags.map((f) => (
+              <div className="cap" key={`${f.rule}:${f.evidence}`}>
+                <span className={`cap-dot ${f.severity}`} />
+                <span className="cap-desc">{f.message}</span>
+              </div>
+            ))}
+          </div>
+          <p className="note">
+            Fixed checks outside the classifier. Orange: an exfiltration channel or a dependency
+            reported as malicious, enough to raise the verdict to suspicious. Grey: context only
+            (lookalike names, credentials, import-name takeovers); each also turns up in a few
+            benign packages, so it does not change the verdict.
+          </p>
+        </Disclosure>
       )}
 
       {caps.length > 0 && (
