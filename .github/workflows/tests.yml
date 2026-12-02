@@ -21,9 +21,11 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
+          activate-environment: true
           enable-cache: true
           cache-dependency-glob: requirements.txt
-      # setup-uv creates .venv (python-version set). Same install as setup.sh: CPU torch from its own index (keeps uv's
+      # setup-uv creates and activates .venv. Same install as setup.sh: CPU torch
+      # from its own index (keeps uv's
       # dependency-confusion protection on), then the pinned requirements.
       - run: uv pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
       - run: uv pip install -r requirements.txt
