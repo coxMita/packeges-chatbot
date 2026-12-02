@@ -65,14 +65,22 @@ def load_encoder(name: str):
     from transformers import AutoModel, AutoTokenizer
 
     for candidate in (name, FALLBACK_MODEL):
-        try:
-            print(f"[encoder] loading {candidate}")
-            tok = AutoTokenizer.from_pretrained(candidate, trust_remote_code=False)
-            mdl = AutoModel.from_pretrained(candidate, trust_remote_code=False)
-            mdl.eval()
-            return tok, mdl, candidate
-        except Exception as exc:  # network, auth, or unsupported architecture
-            print(f"[encoder] {candidate} unavailable: {type(exc).__name__}: {exc}")
+        # Cache first. An online load of a .bin-only checkpoint (CodeBERTa) makes
+        # transformers fork a background process that asks the Hub to convert it
+        # to safetensors: a network call on every load, and a fork() from a
+        # threaded server. Only go online when the model is not cached yet.
+        for local_only in (True, False):
+            try:
+                print(f"[encoder] loading {candidate}" + (" (cache)" if local_only else ""))
+                tok = AutoTokenizer.from_pretrained(
+                    candidate, trust_remote_code=False, local_files_only=local_only)
+                mdl = AutoModel.from_pretrained(
+                    candidate, trust_remote_code=False, local_files_only=local_only)
+                mdl.eval()
+                return tok, mdl, candidate
+            except Exception as exc:  # not cached, network, auth, or unsupported architecture
+                if not local_only:
+                    print(f"[encoder] {candidate} unavailable: {type(exc).__name__}: {exc}")
     raise RuntimeError("no usable code encoder could be loaded")
 
 
